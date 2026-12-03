@@ -734,6 +734,19 @@ describe('handleMessage > ping', () => {
       result: {},
     });
   });
+
+  it('returns nothing for notifications (#390)', async () => {
+    for (const method of ['notifications/initialized', 'notifications/cancelled']) {
+      expect(await h.mcp.handleMessage({ jsonrpc: '2.0', method })).toBeNull();
+    }
+  });
+
+  it('echoes a supported client protocol version, else the latest', async () => {
+    const init = (protocolVersion: string) =>
+      h.mcp.handleMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion } });
+    expect((await init('2025-06-18')).result.protocolVersion).toBe('2025-06-18');
+    expect((await init('1999-01-01')).result.protocolVersion).toBe('2025-11-25');
+  });
 });
 
 // ─── search mode: discover tools by keyword, then call them ──────────────────

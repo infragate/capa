@@ -111,6 +111,11 @@ export async function handleMcpHttp(
 				mcpServer.handleMessage(message),
 			);
 
+			// Notifications get 202 with no body (MCP Streamable HTTP).
+			if (result == null) {
+				return new Response(null, { status: 202, headers: corsHeaders });
+			}
+
 			return new Response(JSON.stringify(result), {
 				status: 200,
 				headers: {
