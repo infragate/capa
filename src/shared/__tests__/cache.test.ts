@@ -346,6 +346,24 @@ describe('cache', () => {
       expect(second.resolvedSha).toBe(taggedSha);
       expect(existsSync(join(second.snapshotDir, 'v2.md'))).toBe(true);
     });
+
+    it('tracks HEAD when plain semver tags were abandoned for prefixed ones (#382)', async () => {
+      const fx = await makeMutableFixture('prefixed-tag-fixture.git-src');
+      await execAsync(`git tag v1.6.0`, { cwd: fx.repoDir });
+      await fx.addCommit('a.md', 'a\n');
+      await execAsync(`git tag web-v0.19.0`, { cwd: fx.repoDir });
+      const headSha = await fx.addCommit('marketplace.json', '{}\n');
+      await execAsync(`git tag app-v1.40.0`, { cwd: fx.repoDir });
+
+      const snap = await getOrCreateSnapshot({
+        platform: 'github',
+        repoPath: 'owner/prefixed-tag',
+        authFetch: noAuthFetch,
+        repoUrl: fx.url,
+      });
+      expect(snap.resolvedVersion).toBeNull();
+      expect(snap.resolvedSha).toBe(headSha);
+    });
   });
 
   describe('getCacheStats / cleanCache', () => {

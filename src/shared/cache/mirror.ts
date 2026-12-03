@@ -237,20 +237,28 @@ async function tryResolveRefInMirror(
 
 /**
  * Discover the latest semver tag in a mirror clone. Returns null if there
- * are no version-shaped tags.
+ * are no version-shaped tags, or if the repo has moved on to prefixed tags
+ * (e.g. `app-v1.40.0` beyond a stale `v1.6.0`, #382) so HEAD is tracked.
  */
 async function findLatestVersionTag(mirrorDir: string): Promise<string | null> {
 	const { stdout } = await git(["-C", mirrorDir, "tag", "--list"]);
 	const tags = stdout.trim().split("\n").filter(Boolean);
-	const versionTags = tags.filter((t) => /^v?\d+\.\d+\.\d+$/.test(t));
-	if (versionTags.length === 0) return null;
-	versionTags.sort((a, b) => {
-		const parse = (v: string) => v.replace(/^v/, "").split(".").map(Number);
+	const parse = (t: string) =>
+		t.match(/(\d+)\.(\d+)\.(\d+)$/)?.slice(1).map(Number) ?? [0, 0, 0];
+	const cmp = (a: string, b: string) => {
 		const [aMaj, aMin, aPat] = parse(a);
 		const [bMaj, bMin, bPat] = parse(b);
 		return bMaj - aMaj || bMin - aMin || bPat - aPat;
-	});
-	return versionTags[0];
+	};
+	const versionTags = tags.filter((t) => /^v?\d+\.\d+\.\d+$/.test(t)).sort(cmp);
+	const latest = versionTags[0];
+	if (!latest) return null;
+	// ponytail: any higher prefixed tag wins, even a monorepo sub-package tag;
+	// pin `version` when that is wrong.
+	const abandoned = tags.some(
+		(t) => /[-_/@]v?\d+\.\d+\.\d+$/.test(t) && cmp(t, latest) < 0,
+	);
+	return abandoned ? null : latest;
 }
 
 export interface ResolveOptions {
