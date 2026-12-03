@@ -741,6 +741,11 @@ describe('handleMessage > ping', () => {
     }
   });
 
+  it('rejects a message without a method as Invalid Request', async () => {
+    const resp = await h.mcp.handleMessage({});
+    expect(resp).toEqual({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } });
+  });
+
   it('echoes a supported client protocol version, else the latest', async () => {
     const init = (protocolVersion: string) =>
       h.mcp.handleMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion } });

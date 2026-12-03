@@ -1245,6 +1245,14 @@ export class CapaMCPServer {
 	 * Handle a JSON-RPC message from HTTP transport
 	 */
 	async handleMessage(message: any): Promise<any> {
+		if (typeof message?.method !== "string") {
+			return {
+				jsonrpc: "2.0",
+				id: message?.id ?? null,
+				error: { code: -32600, message: "Invalid Request" },
+			};
+		}
+
 		// Handle initialization
 		if (message.method === "initialize") {
 			this.logger.info("Initialize request");
