@@ -25,6 +25,20 @@ describe('withPluginRootEnv (#326)', () => {
     });
   });
 
+  it('sets every plugin-root variable the hook reads (#381)', () => {
+    const cmd = 'node "$CURSOR_PLUGIN_ROOT/a.js" && sh "$PLUGIN_ROOT/b.sh"';
+    expect(withPluginRootEnv(cmd, undefined, '/p/root').command).toBe(
+      `export PLUGIN_ROOT=/p/root; export CURSOR_PLUGIN_ROOT=/p/root; ${cmd}`,
+    );
+  });
+
+  it('does not read PLUGIN_ROOT inside CLAUDE_PLUGIN_ROOT', () => {
+    const cmd = 'sh "$CLAUDE_PLUGIN_ROOT/run.sh"';
+    expect(withPluginRootEnv(cmd, undefined, '/p/root').command).toBe(
+      `export CLAUDE_PLUGIN_ROOT=/p/root; ${cmd}`,
+    );
+  });
+
   it('recognizes the usual runtime reads', () => {
     for (const cmd of [
       'sh "$CLAUDE_PLUGIN_ROOT/run.sh"',

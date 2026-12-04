@@ -262,7 +262,8 @@ and [`src/shared/plugin-manifest/detect.ts`](../src/shared/plugin-manifest/detec
    `https://agent-plugins.org/schemas/1.0.0/plugin.schema.json`.
 3. **Parse it.** The matched provider either declares a custom
    `parsePluginManifest` callback or the parser falls back to the two
-   built-in shapes: `parseClaudeManifest` and `parseCursorManifest`.
+   built-in shapes: `parseClaudeManifest` (also used for Codex's
+   `.codex-plugin/plugin.json`, same shape) and `parseCursorManifest`.
    Agent Plugins manifests go through `parseAgentPluginsManifest`
    (see [Agent Plugins](#agent-plugins) below). Any other format is
    currently unsupported — see
@@ -274,18 +275,39 @@ and [`src/shared/plugin-manifest/detect.ts`](../src/shared/plugin-manifest/detec
 5. **Decompose and merge.** The `UnifiedPluginManifest` exposes
    `skillEntries`, `commandEntries` (legacy flat skills → synthetic skill
    dirs), `mcpServers`, `agentEntries` → `subagents`, `hookEntries` →
-   `hooks` (provider-scoped; `${CLAUDE_PLUGIN_ROOT}` rewritten to the
-   stable plugin copy), and `ruleEntries` → `rules`. Unsupported artifacts
+   `hooks`, and `ruleEntries` → `rules`. Unsupported artifacts
    (LSP, monitors, themes, …) produce install warnings and are skipped.
    There is no separate plugin-write step for rules/hooks/subagents —
    later install tasks own provider files.
 
+### Harness variants
+
+Many plugin repos ship one variant per harness (`.claude-plugin/`,
+`.cursor-plugin/`, `.codex-plugin/`), each with its own hooks. The winning
+manifest from step 2 supplies skills, MCP servers and agents; hooks come
+from **every** variant, each tagged with its harness:
+
+- A hook installs only on the harnesses whose variant declared it. Two
+  variants declaring the same hook (same body after path rewriting) share
+  one entry scoped to both. A harness without a variant gets no hooks.
+- A present but empty `hooks` key (`hooks: {}`) means "no hooks for this
+  harness". Without the key, the variant reads `hooks/hooks.json`.
+- Only files a variant manifest references are read. Project config in the
+  plugin repo (`.codex/hooks.json`, `.cursor/hooks.json`) is never loaded.
+- Every harness's plugin-root placeholder (`${CLAUDE_PLUGIN_ROOT}`,
+  `${CURSOR_PLUGIN_ROOT}`, Codex's `${PLUGIN_ROOT}`, from each provider's
+  `pluginRootVars`) is rewritten to the stable plugin copy, and exported
+  for hooks that read it at runtime. An unknown `${..._PLUGIN_ROOT}` is
+  left as written, with a warning.
+- Claude Code UI `modules` in a hooks file are reported as the skipped
+  artifact `ui-modules (Claude Code only)`.
+
 ### Plugin format support
 
-Three manifest schemas are wired up today: Claude (`.claude-plugin/`),
-Cursor (`.cursor-plugin/`), and Agent Plugins (root `plugin.json`). The
-`pluginManifestPaths` declarations on the Claude and Cursor provider
-entries are the inputs to step 2 above; Agent Plugins is not tied to a
+Four manifest schemas are wired up today: Claude (`.claude-plugin/`),
+Cursor (`.cursor-plugin/`), Codex (`.codex-plugin/`, Claude's shape) and
+Agent Plugins (root `plugin.json`). The `pluginManifestPaths` declarations
+on the Claude, Cursor and Codex provider entries are the inputs to step 2 above; Agent Plugins is not tied to a
 provider, so `detect.ts` appends it to the search order itself.
 
 Several other providers ship their own plugin manifest formats

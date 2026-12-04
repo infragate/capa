@@ -81,8 +81,31 @@ describe('coalescePluginHook', () => {
     );
     expect(absorbed).toBe(true);
     expect(merged).toHaveLength(1);
-    expect(merged[0].providers).toBeUndefined();
+    // Only the harnesses that declared it, never every provider (#381).
+    expect(merged[0].providers).toEqual(['claude-code', 'cursor']);
     expect(merged[0].matcher).toBeUndefined();
+  });
+
+  it('keeps the matcher when the same harness declares the hook again', () => {
+    const merged: Hook[] = [
+      {
+        id: 'a',
+        on: 'sessionStart',
+        type: 'command',
+        command: 'run',
+        matcher: 'startup',
+        providers: ['claude-code', 'codex'],
+        sourcePlugin,
+      },
+    ];
+    coalescePluginHook(
+      merged,
+      'superpowers',
+      { id: 'b', on: 'sessionStart', type: 'command', command: 'run', providers: ['codex'], sourcePlugin },
+      'codex',
+    );
+    expect(merged[0].providers).toEqual(['claude-code', 'codex']);
+    expect(merged[0].matcher).toBe('startup');
   });
 
   it('does not merge different tool matchers with the same command', () => {

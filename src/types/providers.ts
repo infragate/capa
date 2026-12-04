@@ -369,6 +369,12 @@ export interface ProviderIntegration {
   hooks?: HooksIntegration;
   /** Plugin manifest paths relative to the plugin repo root (e.g. '.cursor-plugin/plugin.json'). */
   pluginManifestPaths?: string[];
+  /**
+   * Placeholders this harness expands to the plugin root in its plugin files
+   * (e.g. `CURSOR_PLUGIN_ROOT`). capa rewrites `${VAR}` to its plugin copy and
+   * exports the variable for hooks that read it at runtime.
+   */
+  pluginRootVars?: string[];
   /** Id used in the `PluginProvider` union (manifest enum); decouples registry id from manifest id. */
   pluginProviderId?: string;
   /**
