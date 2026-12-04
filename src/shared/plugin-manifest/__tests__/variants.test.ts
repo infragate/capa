@@ -173,6 +173,31 @@ describe("harness plugin variants (#381)", () => {
 		]);
 	});
 
+	it("reads a native dir with that harness's own rule extension", () => {
+		write(".claude-plugin/plugin.json", { name: "cp" });
+		write(".github/instructions/review.instructions.md", "Review well.\n");
+		write(".github/instructions/notes.md", "Not a Copilot rule.\n");
+
+		const { m } = byHarness(["github-copilot"]);
+		expect((m.ruleEntries ?? []).map((r) => [r.id, r.providers])).toEqual([
+			["review", ["github-copilot"]],
+		]);
+	});
+
+	it("never gives a native rule an id another rule already has", () => {
+		write(".claude-plugin/plugin.json", { name: "ids" });
+		write("rules/style.md", "Use tabs.\n");
+		write("rules/style-cursor.md", "Cursor style.\n");
+		write(".cursor/rules/style.mdc", "Use tabs.\n");
+
+		const { m } = byHarness(["claude-code", "cursor"]);
+		expect((m.ruleEntries ?? []).map((r) => r.id).sort()).toEqual([
+			"style",
+			"style-cursor",
+			"style-cursor-2",
+		]);
+	});
+
 	it("a variant manifest's rules key is native to that harness", () => {
 		write(".claude-plugin/plugin.json", { name: "v" });
 		write(".cursor-plugin/plugin.json", { name: "v", rules: "./cursor-rules" });

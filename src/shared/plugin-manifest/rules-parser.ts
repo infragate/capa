@@ -11,17 +11,22 @@ import { collectFiles, resolveComponentPaths } from "./path-field";
 
 /**
  * Parse Cursor-style rule files (`.mdc` / `.md`) from `rules/` or manifest `rules`.
+ * `extensions` narrows that for a harness's own rules dir (Copilot's
+ * `.instructions.md`); the id drops the whole matched extension.
  */
 export function parseRuleEntries(
 	repoRoot: string,
 	record: Record<string, unknown>,
+	extensions: string[] = [".mdc", ".md"],
 ): UnifiedRuleEntry[] {
+	// Longest first, so `.instructions.md` wins over `.md`.
+	const exts = [...extensions].sort((a, b) => b.length - a.length);
 	const paths = resolveComponentPaths(record, "rules", "rules");
 	const files: string[] = [];
 	for (const p of paths) {
 		files.push(
 			...collectFiles(repoRoot, p, {
-				extensions: [".mdc", ".md"],
+				extensions: exts,
 				recursive: true,
 			}),
 		);
@@ -41,7 +46,9 @@ export function parseRuleEntries(
 		}
 		const { frontmatter, body } = splitMarkdownFrontmatter(raw);
 		const fm = frontmatter ?? {};
-		const id = basename(rel).replace(/\.(mdc|md)$/i, "");
+		const name = basename(rel);
+		const ext = exts.find((e) => name.toLowerCase().endsWith(e.toLowerCase())) ?? "";
+		const id = name.slice(0, name.length - ext.length);
 		if (!id || seen.has(id)) continue;
 		seen.add(id);
 

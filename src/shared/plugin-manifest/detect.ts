@@ -254,7 +254,9 @@ function mergeVariants(
 			// `rules: ./.cursor/rules`).
 			if (ruleEntries.some((e) => e.relativePath === r.relativePath)) continue;
 			// Ponytail ships the same `ponytail` rule once per harness dir.
-			const id = ruleEntries.some((e) => e.id === r.id) ? `${r.id}-${providers[0]}` : r.id;
+			const taken = (id: string) => ruleEntries.some((e) => e.id === id);
+			let id = taken(r.id) ? `${r.id}-${providers[0]}` : r.id;
+			for (let n = 2; taken(id); n++) id = `${r.id}-${providers[0]}-${n}`;
 			ruleEntries.push({ ...r, id, providers });
 		}
 	};
@@ -291,15 +293,21 @@ function mergeVariants(
 	}
 
 	// Providers sharing a rules dir (`.agents/rules`) share one native copy.
-	const byDir = new Map<string, string[]>();
+	// Only the harness's own rule extension counts (Copilot: `.instructions.md`);
+	// Cursor also reads plain `.md`.
+	const byDir = new Map<string, { providers: string[]; exts: Set<string> }>();
 	for (const p of getAllProviders()) {
 		if (!p.rules?.dir) continue;
 		const dir = p.rules.dir.replace(/\\/g, "/");
-		byDir.set(dir, [...(byDir.get(dir) ?? []), p.id]);
+		const group = byDir.get(dir) ?? { providers: [], exts: new Set<string>() };
+		group.providers.push(p.id);
+		group.exts.add(p.rules.extension);
+		if (p.rules.extension === ".mdc") group.exts.add(".md");
+		byDir.set(dir, group);
 	}
-	for (const [dir, providers] of byDir) {
+	for (const [dir, { providers, exts }] of byDir) {
 		if (!existsSync(join(repoRoot, dir))) continue;
-		addRules(parseRuleEntries(repoRoot, { rules: dir }), providers);
+		addRules(parseRuleEntries(repoRoot, { rules: dir }, [...exts]), providers);
 	}
 
 	const skipped = primary.skippedArtifacts ?? [];
