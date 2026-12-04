@@ -417,15 +417,14 @@ export function resolvePluginRootInString(
 
 	const placeholder = pluginRootPlaceholderPattern();
 	if (placeholder.test(value)) {
-		const expanded = value.replace(placeholder, root);
-		if (!shellQuote || !/\s/.test(root)) return expanded;
-		// Already quoted around the expanded root (plugin authors often quote the placeholder).
-		if (expanded.includes(`"${root}`)) return expanded;
-		const escapedRoot = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		return expanded.replace(
-			new RegExp(`${escapedRoot}[^\\s]*`, "g"),
-			(path) => (/\s/.test(path) ? `"${path}"` : path),
-		);
+		if (!shellQuote || !/\s/.test(root)) return value.replace(placeholder, root);
+		// Quote each path that would split on the root's spaces, unless the
+		// author already quoted that occurrence of the placeholder.
+		const withPath = new RegExp(`${placeholder.source}[^\\s"']*`, "g");
+		return value.replace(withPath, (match, offset: number) => {
+			const path = match.replace(placeholder, root);
+			return /["']/.test(value[offset - 1] ?? "") ? path : `"${path}"`;
+		});
 	}
 
 	// "./path/to/cmd args..." or "../path args..." — resolve path token only.
