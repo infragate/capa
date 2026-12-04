@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, writeFileSync, chmodSync } from 'fs';
+import { spawnSync } from 'child_process';
 import { join, relative as relativePath, isAbsolute, resolve as resolvePath, sep as pathSep } from 'path';
 import type { CapaDatabase } from '../../../db/database';
 import type { Hook } from '../../../types/hooks';
@@ -11,10 +12,12 @@ import { isSafeHookId } from '../../../shared/hooks-validate';
 import { taskLog } from '../../ui';
 import { RemoteUrlPolicyError } from '../../../shared/safe-remote-url';
 import { HookBodyIntegrityError, resolveHookBody, type ResolvedHookBody } from './resolve-body';
-import { applyHookEntryToConfig, buildHookEntry, removeManagedHookEntry } from './config-apply';
+import { applyHookEntryToConfig, buildHookEntry, getHookConfigPath, removeManagedHookEntry } from './config-apply';
 import { isPathInside } from '../../../shared/paths';
 import { assertCapaOwnedInstallPath } from '../../../shared/install-path-guard';
 import type { ManagedHookRow } from '../../../db/managed-hooks';
+import { isCapaNameTag } from '../../../shared/providers/hook-handlers';
+import { readJsonFile } from './json-io';
 import { scopeHookForProvider, pickMapping, resolveProviderEventName } from './provider-map';
 
 // ---------------------------------------------------------------------------
@@ -71,6 +74,8 @@ export async function installHooks(opts: InstallHooksOptions): Promise<InstallHo
   const nameTagPrefix = opts.nameTagPrefix;
   const warnings: string[] = [];
   let installed = 0;
+  // Old hook files capa moved entries out of, by path, with their provider.
+  const movedFrom = new Map<string, string>();
 
   if (hooks.length === 0) return { installed, warnings };
 
@@ -142,6 +147,7 @@ export async function installHooks(opts: InstallHooksOptions): Promise<InstallHo
       warnings.push(`Hooks: ${provider.displayName} does not support project-level hooks (skipping)`);
       continue;
     }
+    const installedBefore = installed;
     for (const hook of hooks) {
       const targets = scopeHookForProvider(hook, providerId);
       if (!targets) continue;
@@ -200,6 +206,7 @@ export async function installHooks(opts: InstallHooksOptions): Promise<InstallHo
               );
               continue;
             }
+            movedFrom.set(previous.configPath, providerId);
           }
           db.upsertManagedHook({
             projectId,
@@ -223,6 +230,27 @@ export async function installHooks(opts: InstallHooksOptions): Promise<InstallHo
         warnings.push(`Hook "${hook.id}" → ${provider.displayName}: ${msg}`);
       }
     }
+    const storage = provider.hooks.storage;
+    if (installed > installedBefore && storage.kind !== 'directory' && !storage.local) {
+      const configPath = getHookConfigPath(provider.hooks, projectPath);
+      if (isTrackedByGit(projectPath, configPath)) {
+        const rel = relativePath(projectPath, configPath).split(pathSep).join('/');
+        warnings.push(
+          `capa wrote machine-specific hook commands to ${rel}, which is tracked by git. Teammates should run capa install instead of relying on the committed copy.`,
+        );
+      }
+    }
+  }
+
+  // capa just moved out of a shared file: point at #333 for the user's own
+  // hooks still there. Shows once, on the install that does the move.
+  for (const [oldPath, providerId] of movedFrom) {
+    const n = countUnmanagedHooks(providerId, oldPath);
+    if (n === 0) continue;
+    const rel = relativePath(projectPath, oldPath).split(pathSep).join('/');
+    warnings.push(
+      `${rel} still has ${n} hook${n === 1 ? '' : 's'} capa doesn't manage. To bring them into capabilities.yaml, use the bootstrap skill (see https://github.com/infragate/capa/issues/333).`,
+    );
   }
 
   return { installed, warnings };
@@ -259,6 +287,40 @@ function moveOutOfOldFile(projectPath: string, oldRow: ManagedHookRow, newRow: M
     removeManagedHookEntry(projectPath, newRow, { preserveScript: true });
     return err instanceof Error ? err.message : String(err);
   }
+}
+
+/**
+ * Number of hook handlers capa didn't tag in a Claude-shaped hooks map
+ * (`{ <Event>: [{ matcher, hooks: [...] }] }`). 0 for any other storage.
+ */
+function countUnmanagedHooks(providerId: string, configPath: string): number {
+  const integration = getProvider(providerId)?.hooks;
+  if (integration?.shape !== 'claude' || integration.storage.kind !== 'inline-config') return 0;
+  if (integration.storage.format !== 'json') return 0;
+  const hooks = readJsonFile(configPath)?.[integration.storage.hooksKey];
+  if (!hooks || typeof hooks !== 'object') return 0;
+  let count = 0;
+  for (const groups of Object.values(hooks)) {
+    if (!Array.isArray(groups)) continue;
+    for (const group of groups) {
+      const handlers = (group as { hooks?: unknown })?.hooks;
+      if (!Array.isArray(handlers)) continue;
+      count += handlers.filter((h) => !isCapaNameTag((h as { name?: unknown })?.name)).length;
+    }
+  }
+  return count;
+}
+
+/**
+ * Whether git tracks `file`. False outside a repo or when git is missing.
+ */
+function isTrackedByGit(projectPath: string, file: string): boolean {
+  const res = spawnSync('git', ['ls-files', '--error-unmatch', '--', file], {
+    cwd: projectPath,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  return res.status === 0;
 }
 
 /**

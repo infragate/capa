@@ -313,7 +313,8 @@ async function installCommandBody(opts: {
     );
 
     for (const e of ctx.errors) error(e);
-    for (const w of ctx.warnings) warn(w);
+    // The same notice can come from several hook installs (user and activity hooks).
+    for (const w of new Set(ctx.warnings)) warn(w);
     // Match register-mcp-server: only surface the endpoint when MCP wiring is active.
     const mcpRegistered = needsCapaMcpEntry(ctx.capabilitiesToUse);
     if (mcpRegistered) {
