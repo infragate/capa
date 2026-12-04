@@ -30,7 +30,7 @@ import {
   stripControlChars,
 } from '../../shared/plugin-manifest';
 import { getPluginDataId, getProjectPluginDataDir, getProjectPluginsDir } from '../../shared/plugin-paths';
-import { getProvider, getProviderByPluginProviderId } from '../../shared/providers';
+import { getProvider, getProviderByPluginProviderId, resolveProviderId } from '../../shared/providers';
 import { shellQuoteArg } from '../../shared/providers/hook-handlers';
 import { getGitProvider } from '../../shared/git-providers/registry';
 import { assertSafeRepoPath } from '../../shared/repo-file';
@@ -136,6 +136,27 @@ function readsEnv(value: string, name: string): boolean {
     new RegExp(`(?:process\\.env|environ|ENV)\\s*\\[\\s*['"]${name}['"]`).test(value) ||
     new RegExp(`(?:getenv|environ\\.get|Getenv)\\s*\\(\\s*['"]${name}['"]`).test(value)
   );
+}
+
+/**
+ * Providers each plugin rule installs for (#381): a native rule goes to its
+ * own active harnesses; a generic rule to every active harness that brought
+ * none of its own (`undefined`, i.e. all, when none did). An empty list means
+ * the rule has no harness here.
+ */
+export function pluginRuleProviders(
+  rules: { providers?: string[] }[],
+  providers: string[],
+): (string[] | undefined)[] {
+  const active = providers.map((id) => resolveProviderId(id) ?? id);
+  const withNative = new Set(rules.flatMap((r) => r.providers ?? []));
+  const generic = active.filter((id) => !withNative.has(id));
+  return rules.map((r) => {
+    if (r.providers) {
+      return r.providers.filter((id) => active.length === 0 || active.includes(id));
+    }
+    return generic.length < active.length ? generic : undefined;
+  });
 }
 
 /**
@@ -1009,7 +1030,10 @@ export async function resolvePlugins(
       mergedHooks.push(candidate);
     }
 
-    for (const ruleEntry of manifest.ruleEntries ?? []) {
+    const ruleScopes = pluginRuleProviders(manifest.ruleEntries ?? [], providers);
+    for (const [ruleIndex, ruleEntry] of (manifest.ruleEntries ?? []).entries()) {
+      const ruleProviders = ruleScopes[ruleIndex];
+      if (ruleProviders?.length === 0) continue;
       if (!isSafeCapabilityId(ruleEntry.id)) {
         warnings.push(
           `Plugin "${manifest.name}": skipping rule "${ruleEntry.id}" — ${describeUnsafeCapabilityId('Rule', ruleEntry.id)}`,
@@ -1031,6 +1055,9 @@ export async function resolvePlugins(
         description: ruleEntry.description,
         appliesTo: ruleEntry.appliesTo,
         alwaysApply: ruleEntry.alwaysApply,
+        // Scoped only to avoid a second copy where a native rule exists, not
+        // to hide it: a shared instructions file may show it to others.
+        ...(ruleProviders ? { providers: ruleProviders, visibility: 'best-effort' as const } : {}),
         sourcePlugin,
       });
     }
