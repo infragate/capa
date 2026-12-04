@@ -44,9 +44,9 @@ export function matchersCompatible(
 }
 
 /**
- * If an equivalent hook from the same plugin already exists, union providers.
- * When more than one provider declares the same body, drop `providers` so the
- * hook installs for all project providers (canonical cross-provider behavior).
+ * If an equivalent hook from the same plugin already exists, union providers:
+ * the hook installs only on the harnesses whose variants declared it, never
+ * on the rest (a harness without its own variant gets nothing, #381).
  * Provider-specific matchers are cleared when they disagree across siblings.
  * Returns true when the new entry was absorbed.
  */
@@ -72,17 +72,14 @@ export function coalescePluginHook(
     return true;
   }
 
-  const providers = new Set(existing.providers);
-  providers.add(targetProvider);
-  if (providers.size > 1) {
-    delete existing.providers;
-    // Matcher from one provider (e.g. Claude SessionStart kinds) must not
-    // become a Cursor `matcher` filter on the unified hook.
-    if ((existing.matcher ?? '') !== (candidate.matcher ?? '')) {
-      delete existing.matcher;
-    }
-  } else {
-    existing.providers = [...providers];
+  // Matcher from one provider (e.g. Claude SessionStart kinds) must not
+  // become a Cursor `matcher` filter on the unified hook.
+  if (
+    !existing.providers.includes(targetProvider) &&
+    (existing.matcher ?? '') !== (candidate.matcher ?? '')
+  ) {
+    delete existing.matcher;
   }
+  existing.providers = [...new Set([...existing.providers, targetProvider])];
   return true;
 }

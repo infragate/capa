@@ -8,7 +8,7 @@ import type { OAuth2Config, ServerToolExposure } from './capabilities';
  * vendor-neutral root `plugin.json` format (agent-plugins.org), not tied to a provider.
  */
 /** Plugin manifest formats capa reads. The capabilities schema validates against this list. */
-export const PLUGIN_PROVIDERS = ['cursor', 'claude', 'agent-plugins'] as const;
+export const PLUGIN_PROVIDERS = ['cursor', 'claude', 'codex', 'agent-plugins'] as const;
 export type PluginProvider = (typeof PLUGIN_PROVIDERS)[number];
 
 /**
@@ -177,11 +177,11 @@ export interface UnifiedHookEntry {
   failClosed?: boolean;
   sequential?: boolean;
   /**
-   * Capa provider this hook was declared for (`claude-code` from a Claude
-   * manifest, `cursor` from a Cursor manifest). Dual-manifest plugins can
-   * contribute both.
+   * Capa provider id of the harness variant that declared this hook
+   * (`claude-code` from `.claude-plugin`, `cursor` from `.cursor-plugin`,
+   * `codex` from `.codex-plugin`). Multi-variant plugins contribute several.
    */
-  targetProvider?: 'claude-code' | 'cursor';
+  targetProvider?: string;
 }
 
 /**

@@ -16,14 +16,17 @@ import {
 	parseAgentPluginsManifest,
 } from "./agent-plugins-parser";
 import { parseAgentEntries } from "./agents-parser";
-import { parseClaudeManifest } from "./claude-parser";
+import { parseClaudeManifest, parseCodexManifest } from "./claude-parser";
 import { discoverDefaultCommands } from "./commands-parser";
 import { parseCursorManifest } from "./cursor-parser";
-import { discoverDefaultHooks } from "./hooks-parser";
+import { discoverDefaultHooks, parseHooksField } from "./hooks-parser";
 import { normalizeMcpServerEntry } from "./mcp-parser";
 import { discoverDefaultRules } from "./rules-parser";
-import { detectSkippedArtifacts } from "./skipped-artifacts";
-import { parseSkillsField } from "./types-helpers";
+import {
+	detectSkippedArtifacts,
+	UI_MODULES_ARTIFACT,
+} from "./skipped-artifacts";
+import { isPlainObject, parseSkillsField } from "./types-helpers";
 
 /** Map capabilities provider names to plugin provider (manifest) names */
 function toPluginProvider(provider: string): PluginProvider | null {
@@ -121,10 +124,9 @@ function getManifestSearchOrder(
  * Detect and parse the first available plugin manifest in the repo.
  * preferredProviders: e.g. capabilities.providers (['cursor', 'claude-code']).
  *
- * Dual-manifest plugins (both `.claude-plugin` and `.cursor-plugin`) contribute
- * hooks from the sibling manifest as well — e.g. Cursor's
- * `hooks: "./hooks/hooks-cursor.json"` — so preferring Claude for MCP/OAuth
- * does not drop Cursor-declared hooks.
+ * Hooks come from every harness variant the plugin ships (`.claude-plugin`,
+ * `.cursor-plugin`, `.codex-plugin`), each tagged with its harness, so
+ * preferring Claude for MCP/OAuth does not drop another harness's hooks.
  */
 export function detectAndParseManifest(
 	repoRoot: string,
@@ -153,12 +155,14 @@ export function detectAndParseManifest(
 				manifest = parseCursorManifest(repoRoot, data, manifestDir);
 			} else if (provider === "claude") {
 				manifest = parseClaudeManifest(repoRoot, data, manifestDir);
+			} else if (provider === "codex") {
+				manifest = parseCodexManifest(repoRoot, data, manifestDir);
 			} else if (provider === "agent-plugins") {
 				// null when the root plugin.json is not an Agent Plugins manifest
 				manifest = parseAgentPluginsManifest(repoRoot, data);
 			}
 			if (manifest) {
-				return mergeSiblingProviderHooks(repoRoot, manifest);
+				return mergeVariantHooks(repoRoot, manifest, path);
 			}
 		} catch {
 			// skip invalid manifest
@@ -225,70 +229,61 @@ export function detectAndParseManifest(
 }
 
 /**
- * When the winning manifest is Claude, also absorb hooks declared by a
- * sibling `.cursor-plugin/plugin.json` (and vice versa). Dual-shipped plugins
- * like Superpowers keep provider-specific hook files behind each manifest's
- * `hooks` field.
+ * Absorb hooks from every other harness variant the plugin ships. Each
+ * variant's hooks are tagged with its harness and stay there: a variant that
+ * says `hooks: {}` (Superpowers on Codex) gets none, and a harness without a
+ * variant gets none. Only hooks a variant manifest declares (or its default
+ * `hooks/hooks.json`) are read, never project files like `.codex/hooks.json`.
  */
-function mergeSiblingProviderHooks(
+function mergeVariantHooks(
 	repoRoot: string,
 	primary: UnifiedPluginManifest,
+	primaryPath: string,
 ): UnifiedPluginManifest {
-	const siblings: {
-		provider: "claude" | "cursor";
-		path: string;
-		dir: string;
-		parse: typeof parseClaudeManifest;
-		target: "claude-code" | "cursor";
-	}[] = [];
-
-	if (primary.provider === "claude") {
-		siblings.push({
-			provider: "cursor",
-			path: join(repoRoot, ".cursor-plugin", "plugin.json"),
-			dir: ".cursor-plugin",
-			parse: parseCursorManifest,
-			target: "cursor",
-		});
-	} else if (primary.provider === "cursor") {
-		siblings.push({
-			provider: "claude",
-			path: join(repoRoot, ".claude-plugin", "plugin.json"),
-			dir: ".claude-plugin",
-			parse: parseClaudeManifest,
-			target: "claude-code",
-		});
-	}
-
-	let hookEntries = [...(primary.hookEntries ?? [])];
-	for (const sib of siblings) {
-		if (!existsSync(sib.path)) continue;
-		try {
-			const data = JSON.parse(readFileSync(sib.path, "utf-8"));
-			const sibling = sib.parse(repoRoot, data, sib.dir);
-			for (const h of sibling.hookEntries ?? []) {
-				const tagged = {
-					...h,
-					targetProvider: h.targetProvider ?? sib.target,
-				};
-				const dup = hookEntries.some(
-					(e) =>
-						e.event === tagged.event &&
-						e.command === tagged.command &&
-						e.prompt === tagged.prompt &&
-						(e.targetProvider ?? sib.target) === tagged.targetProvider,
-				);
-				if (!dup) hookEntries.push(tagged);
+	const hookEntries = [...(primary.hookEntries ?? [])];
+	let uiModules = false;
+	for (const provider of getAllProviders()) {
+		for (const rel of provider.pluginManifestPaths ?? []) {
+			if (rel === primaryPath) continue;
+			const abs = join(repoRoot, rel);
+			if (!existsSync(abs)) continue;
+			try {
+				const data = JSON.parse(readFileSync(abs, "utf-8"));
+				const hooks = parseHooksField(repoRoot, isPlainObject(data) ? data : {});
+				uiModules ||= hooks.uiModules;
+				for (const h of hooks.entries) {
+					const tagged = { ...h, targetProvider: provider.id };
+					const dup = hookEntries.some(
+						(e) =>
+							e.event === tagged.event &&
+							e.command === tagged.command &&
+							e.prompt === tagged.prompt &&
+							e.targetProvider === tagged.targetProvider,
+					);
+					if (!dup) hookEntries.push(tagged);
+				}
+			} catch {
+				// variant manifest unreadable: keep the others
 			}
-		} catch {
-			// sibling manifest unreadable — keep primary only
 		}
 	}
 
-	if (hookEntries.length === (primary.hookEntries ?? []).length) {
+	const skipped = primary.skippedArtifacts ?? [];
+	const skippedArtifacts =
+		uiModules && !skipped.includes(UI_MODULES_ARTIFACT)
+			? [...skipped, UI_MODULES_ARTIFACT]
+			: skipped;
+	if (
+		hookEntries.length === (primary.hookEntries ?? []).length &&
+		skippedArtifacts === skipped
+	) {
 		return primary;
 	}
-	return { ...primary, hookEntries };
+	return {
+		...primary,
+		hookEntries,
+		...(skippedArtifacts.length > 0 ? { skippedArtifacts } : {}),
+	};
 }
 
 /**

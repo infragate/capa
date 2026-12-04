@@ -37,6 +37,7 @@ export const claudeCode: ProviderIntegration = {
 	},
 	pluginManifestPaths: [".claude-plugin/plugin.json"],
 	pluginProviderId: "claude",
+	pluginRootVars: ["CLAUDE_PLUGIN_ROOT"],
 	wrap: { binary: "claude", kind: "cli" },
 	hooks: {
 		// Claude Code reads hooks from the project-local .claude/settings.json.

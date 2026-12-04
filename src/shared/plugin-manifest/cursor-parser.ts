@@ -2,10 +2,13 @@ import type { UnifiedPluginManifest } from "../../types/plugin";
 import { getProvider } from "../providers";
 import { parseAgentEntries } from "./agents-parser";
 import { parseCommandEntries } from "./commands-parser";
-import { parseHookEntries } from "./hooks-parser";
+import { parseHooksField } from "./hooks-parser";
 import { parseMcpServers } from "./mcp-parser";
 import { parseRuleEntries } from "./rules-parser";
-import { detectSkippedArtifacts } from "./skipped-artifacts";
+import {
+	detectSkippedArtifacts,
+	UI_MODULES_ARTIFACT,
+} from "./skipped-artifacts";
 import {
 	isPlainObject,
 	parseSkillsField,
@@ -61,12 +64,14 @@ export function parseCursorManifest(
 	for (const c of commandEntries) knownSkillIds.add(c.id);
 
 	const agentEntries = parseAgentEntries(repoRoot, record, knownSkillIds);
-	const hookEntries = parseHookEntries(repoRoot, record).map((h) => ({
+	const hooks = parseHooksField(repoRoot, record);
+	const hookEntries = hooks.entries.map((h) => ({
 		...h,
-		targetProvider: "cursor" as const,
+		targetProvider: "cursor",
 	}));
 	const ruleEntries = parseRuleEntries(repoRoot, record);
 	const skippedArtifacts = detectSkippedArtifacts(repoRoot);
+	if (hooks.uiModules) skippedArtifacts.push(UI_MODULES_ARTIFACT);
 
 	return {
 		name,

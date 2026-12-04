@@ -37,6 +37,7 @@ export const cursor: ProviderIntegration = {
 	},
 	pluginManifestPaths: [".cursor-plugin/plugin.json"],
 	pluginProviderId: "cursor",
+	pluginRootVars: ["CURSOR_PLUGIN_ROOT"],
 	purgeStaleSubAgentMcp: true,
 	hooks: {
 		// Cursor reads hooks from a dedicated .cursor/hooks.json with a

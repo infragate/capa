@@ -7,6 +7,7 @@ import {
 import { resolve as posixResolve } from "path/posix";
 import type { OAuth2Config } from "../../types/capabilities";
 import type { NormalizedPluginMCPServerDef } from "../../types/plugin";
+import { getAllProviders } from "../providers";
 import { asParsedMcpServerEntry, isPlainObject } from "./types-helpers";
 
 /**
@@ -388,6 +389,24 @@ function resolveUnderPluginRoot(pluginRoot: string, relPath: string): string {
 	return posixResolve(root, rel);
 }
 
+/**
+ * Every plugin-root variable a harness expands (`CLAUDE_PLUGIN_ROOT`,
+ * `CURSOR_PLUGIN_ROOT`, Codex's `PLUGIN_ROOT`, ...), from the provider entries.
+ * Any of them names the plugin root, whichever variant a file came from
+ * (Ponytail's Codex variant reuses its Claude hooks file).
+ */
+export function pluginRootVars(): string[] {
+	const vars = new Set(["CLAUDE_PLUGIN_ROOT"]);
+	for (const p of getAllProviders()) {
+		for (const v of p.pluginRootVars ?? []) vars.add(v);
+	}
+	return [...vars];
+}
+
+function pluginRootPlaceholderPattern(): RegExp {
+	return new RegExp(`\\$\\{(?:${pluginRootVars().join("|")})\\}`, "g");
+}
+
 export function resolvePluginRootInString(
 	value: string,
 	pluginRoot: string,
@@ -396,8 +415,9 @@ export function resolvePluginRootInString(
 	const root = pluginRoot.replace(/\\/g, "/");
 	const shellQuote = opts?.shellQuote === true;
 
-	if (value.includes("${CLAUDE_PLUGIN_ROOT}")) {
-		const expanded = value.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, root);
+	const placeholder = pluginRootPlaceholderPattern();
+	if (placeholder.test(value)) {
+		const expanded = value.replace(placeholder, root);
 		if (!shellQuote || !/\s/.test(root)) return expanded;
 		// Already quoted around the expanded root (plugin authors often quote the placeholder).
 		if (expanded.includes(`"${root}`)) return expanded;

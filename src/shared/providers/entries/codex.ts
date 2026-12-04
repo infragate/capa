@@ -92,4 +92,9 @@ export const codex: ProviderIntegration = {
 		},
 	},
 	wrap: { binary: "codex", kind: "cli" },
+	// Same manifest shape as Claude's. Codex expands `${PLUGIN_ROOT}` in
+	// plugin hook commands. Docs: https://developers.openai.com/codex/plugins/build/
+	pluginManifestPaths: [".codex-plugin/plugin.json"],
+	pluginProviderId: "codex",
+	pluginRootVars: ["PLUGIN_ROOT"],
 };
