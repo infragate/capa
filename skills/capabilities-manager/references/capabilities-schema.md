@@ -1,8 +1,8 @@
 # Capabilities File Schema
 
-Full reference for `capabilities.yaml` / `capabilities.json` structure: basic layout, skills (all seven types), servers, tools, rules (including `type: local`), plugins (full unpack), security, `agentActivity`, `requiresCommands`, the `agents` section, and sub-agents.
+Full reference for the capabilities file structure (`capabilities.toml`, `capabilities.yaml` or `capabilities.json`, at the project root or under `.config/` or `.config/capa/`; when several exist capa takes TOML, then YAML, then JSON): basic layout, skills (all eight types), servers, tools, rules (including `type: local`), plugins (full unpack), security, `agentActivity`, `requiresCommands`, the `agents` section, and sub-agents.
 
-A machine-readable JSON Schema lives at `https://raw.githubusercontent.com/infragate/capa/main/schema/capabilities.schema.json`. `capa init` references it (a `# yaml-language-server: $schema=…` first line in YAML, a `$schema` key in JSON) so editors autocomplete and validate the file.
+A machine-readable JSON Schema lives at `https://raw.githubusercontent.com/infragate/capa/main/schema/capabilities.schema.json`. `capa init` references it (a `# yaml-language-server: $schema=…` first line in YAML, a `#:schema …` first line in TOML, a `$schema` key in JSON) so editors autocomplete and validate the file. Every field in the schema has a description, so editor hovers explain each option.
 
 ## Basic Structure (YAML)
 
@@ -23,7 +23,7 @@ options:
 
 skills:
   - id: skill-id
-    type: inline|remote|github|gitlab|local|installed|plugin
+    type: inline|remote|github|gitlab|git|local|installed|plugin
     def: { ... }
 
 servers:
@@ -242,7 +242,7 @@ Only present properties are applied. Same checks apply to agent snippet content.
 
 ## CLI Prerequisites (`options.requiresCommands`)
 
-List of `{ cli: "executable", description?: "hint" }`. Install fails if any command is missing (`which`/`where`).
+List of `{ cli: "executable", description?: "hint" }`. A command missing from `PATH` (`which`/`where`) is an install warning, or aborts the install with `onInstallError: stop`.
 
 ## Tools Section
 

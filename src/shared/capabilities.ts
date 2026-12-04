@@ -44,58 +44,141 @@ const KNOWN_CAPABILITY_KEYS = new Set([
 
 const sourcePluginSchema = z
 	.object({
-		id: z.string(),
-		name: z.string(),
-		provider: z.enum(PLUGIN_PROVIDERS),
+		id: z.string().meta({ description: "Stable id of the plugin the entry came from." }),
+		name: z.string().meta({ description: "Plugin name from its manifest." }),
+		provider: z
+			.enum(PLUGIN_PROVIDERS)
+			.meta({ description: "Manifest format the plugin was read from." }),
 	})
-	.passthrough();
+	.passthrough()
+	.meta({
+		description:
+			"Set by capa when it unpacks a plugin. Don't write this by hand. Records which plugin the entry came from.",
+	});
+
+/**
+ * Repo string grammar shared by skills, rules, agent snippets and plugins:
+ * `@` searches by basename, `::` is an exact path, `:version` or `#sha` pins.
+ */
+const REPO_EXAMPLES = [
+	"vercel-labs/agent-skills@find-skills",
+	"my-org/skills::skills/release-notes:v1.2.0",
+];
 
 const skillDefSchema = z
 	.object({
-		description: z.string().optional(),
-		requires: z.array(z.string()).optional(),
-		url: z.string().optional(),
-		repo: z.string().optional(),
-		content: z.string().optional(),
-		path: z.string().optional(),
-		version: z.string().optional(),
-		ref: z.string().optional(),
+		description: z.string().optional().meta({
+			description:
+				"Short description of the skill. Mostly useful on `installed` and `plugin` skills, whose SKILL.md capa doesn't fetch.",
+		}),
+		requires: z
+			.array(z.string())
+			.optional()
+			.meta({
+				description:
+					"Tools the skill needs. Write `@server.tool` for an MCP tool and the plain id for a command tool. Under `toolExposure: on-demand` these are the tools `setup_tools` activates for the skill.",
+				examples: [["@brave.search", "lint"]],
+			}),
+		url: z.string().optional().meta({
+			description:
+				"For `remote`, the raw URL of a SKILL.md. For `git`, the clone URL of the repository (`https`, `http`, `ssh` or `file`).",
+			examples: ["https://git.example.com/team/skills.git"],
+		}),
+		repo: z.string().optional().meta({
+			description:
+				"For `github` and `gitlab`. `owner/repo@name` searches the repo for a skill directory named `name`; `owner/repo::path` points at the exact directory. Add `:version` or `#sha` to pin. GitLab subgroups work too.",
+			examples: REPO_EXAMPLES,
+		}),
+		content: z.string().optional().meta({
+			description: "For `inline`, the full SKILL.md text, frontmatter included.",
+		}),
+		path: z.string().optional().meta({
+			description:
+				"For `local`, the directory that holds SKILL.md, relative to the project root or absolute; read again on every install. For `git`, the skill directory inside the repository (defaults to the root).",
+		}),
+		version: z.string().optional().meta({
+			description:
+				"Tag or branch to check out. Takes precedence over a `:version` in `repo`. Leave both `version` and `ref` out to take the newest semver tag on first install; the lockfile then pins that commit.",
+			examples: ["v1.2.0"],
+		}),
+		ref: z.string().optional().meta({
+			description: "Commit SHA to check out. Takes precedence over a `#sha` in `repo`.",
+		}),
 	})
 	.passthrough();
 
 const skillSchema = z
 	.object({
-		id: z.string(),
-		type: z.enum([
-			"inline",
-			"remote",
-			"github",
-			"gitlab",
-			"git",
-			"local",
-			"installed",
-			"plugin",
-		]),
+		id: z.string().meta({
+			description:
+				"Unique skill id. Used as the installed skill's directory name and in sub-agent `skills` lists.",
+		}),
+		type: z
+			.enum([
+				"inline",
+				"remote",
+				"github",
+				"gitlab",
+				"git",
+				"local",
+				"installed",
+				"plugin",
+			])
+			.meta({
+				description:
+					"Where the skill comes from. `installed` means it already exists outside capa and is only declared so its tools can be bound; `plugin` binds tools to a skill a configured plugin ships.",
+			}),
 		// Some authored/reorder fixtures omit def; treat as empty object.
-		def: skillDefSchema.optional().default({}),
+		def: skillDefSchema.optional().default({}).meta({
+			description: "Source settings for the skill. Which fields apply depends on `type`.",
+		}),
 		sourcePlugin: sourcePluginSchema.optional(),
 	})
 	.passthrough();
 
+/** Free-form until Wave 2d; normalizeOAuth2Block accepts the aliases. */
 const oauth2Schema = z
 	.unknown()
 	.optional()
-	.transform((val) => (val === undefined ? undefined : normalizeOAuth2Block(val)));
+	.transform((val) => (val === undefined ? undefined : normalizeOAuth2Block(val)))
+	.meta({
+		description:
+			"OAuth2 settings for a remote server (`clientId`, `clientSecret`, `scopes`, endpoints and so on). Usually left out: capa discovers OAuth2 from the server, and plugins carry their own.",
+	});
 
 const mcpServerDefSchema = z
 	.object({
-		url: z.string().optional(),
-		headers: secretValueRecordSchema.optional(),
-		tlsSkipVerify: z.boolean().optional(),
-		cmd: z.string().optional(),
-		args: z.array(z.string()).optional(),
-		env: secretValueRecordSchema.optional(),
-		cwd: z.string().optional(),
+		url: z.string().optional().meta({
+			description:
+				"URL of a remote MCP server. Set either `url` or `cmd`.",
+			examples: ["https://mcp.example.com/mcp"],
+		}),
+		headers: secretValueRecordSchema.optional().meta({
+			description:
+				"HTTP headers sent to a remote server. Each value is a string (`${VarName}` placeholders allowed) or a secret source. capa skips OAuth2 discovery when an `Authorization` header is set.",
+			examples: [{ Authorization: { fromEnv: "MCP_BEARER_TOKEN" } }],
+		}),
+		tlsSkipVerify: z.boolean().optional().meta({
+			description:
+				"Skip TLS certificate checks for a remote server, for self-signed certificates on internal hosts.",
+			default: false,
+		}),
+		cmd: z.string().optional().meta({
+			description: "Command that starts a local (stdio) MCP server. Set either `url` or `cmd`.",
+			examples: ["npx"],
+		}),
+		args: z.array(z.string()).optional().meta({
+			description: "Arguments passed to `cmd`.",
+			examples: [["-y", "@modelcontextprotocol/server-brave-search"]],
+		}),
+		env: secretValueRecordSchema.optional().meta({
+			description:
+				"Environment variables for a local server. Each value is a string (`${VarName}` placeholders allowed) or a secret source.",
+			examples: [{ BRAVE_API_KEY: "${BraveApiKey}", GITHUB_TOKEN: { fromEnv: "GITHUB_TOKEN" } }],
+		}),
+		cwd: z.string().optional().meta({
+			description: "Working directory for a local server. Defaults to the project root.",
+		}),
 		oauth2: oauth2Schema,
 	})
 	.passthrough()
@@ -104,10 +187,23 @@ const mcpServerDefSchema = z
 	});
 
 const exposePolicyFields = {
-	expose: z.enum(["all", "except", "exactly", "none"]).optional(),
-	tools: z.array(z.string()).optional(),
+	expose: z
+		.enum(["all", "except", "exactly", "none"])
+		.optional()
+		.meta({
+			description:
+				"Which of the server's live tools become capa tools without a `tools:` entry each: `all`, every tool except the `tools` list, exactly the `tools` list, or `none`. Ignored once any top-level `tools:` entry points at the server.",
+			default: "all",
+		}),
+	tools: z
+		.array(z.string())
+		.optional()
+		.meta({
+			description:
+				"Remote tool names for `expose: except` (denylist) or `expose: exactly` (allowlist). Required with those two and not allowed otherwise.",
+			examples: [["delete_repo", "force_push"]],
+		}),
 };
-
 /**
  * `tools` is the name list for `except` / `exactly` and means nothing without
  * one — silently ignoring it, or reading a missing list as an empty denylist,
@@ -141,81 +237,163 @@ function refineExposePolicy(
 
 const mcpServerSchema = z
 	.object({
-		id: z.string(),
-		type: z.literal("mcp"),
-		def: mcpServerDefSchema,
+		id: z.string().meta({
+			description:
+				"Unique server id. Tools reference it as `@id`, and skills as `@id.tool`.",
+		}),
+		type: z.literal("mcp").meta({ description: "Always `mcp`." }),
+		def: mcpServerDefSchema.meta({
+			description: "How to reach the server: `url` for a remote server, `cmd` for a local one.",
+		}),
 		...exposePolicyFields,
 		sourcePlugin: sourcePluginSchema.optional(),
-		sourcePluginServerKey: z.string().optional(),
-		displayName: z.string().optional(),
-		description: z.string().optional(),
+		sourcePluginServerKey: z.string().optional().meta({
+			description:
+				"Set by capa when it unpacks a plugin. Don't write this by hand. The server's key in the plugin manifest.",
+		}),
+		displayName: z.string().optional().meta({
+			description: "Name shown for the server instead of its id.",
+		}),
+		description: z.string().optional().meta({
+			description: "What the server is for. Shown in `capa sh`.",
+		}),
 	})
 	.passthrough()
 	.superRefine(refineExposePolicy);
 
 const toolFormatterSchema = z
 	.object({
-		cmd: z.string(),
-		timeout: z.number().optional(),
+		cmd: z.string().meta({
+			description:
+				"Program and arguments that read the tool output on stdin and write the formatted output to stdout, for example a `jq` filter. It runs without a shell, so pipes and redirects need an explicit `sh -c`. Never re-execute what it reads.",
+			examples: ["jq -r '.rows[] | @tsv'"],
+		}),
+		timeout: z.number().optional().meta({
+			description:
+				"Milliseconds to wait for the formatter. On timeout or failure the original output is returned.",
+			default: 3000,
+		}),
 	})
 	.passthrough();
 
 const toolMcpDefSchema = z
 	.object({
-		server: z.string(),
-		tool: z.string(),
-		defaults: z.record(z.string(), z.unknown()).optional(),
-		formatter: toolFormatterSchema.optional(),
+		server: z.string().meta({
+			description: "Server the tool lives on, as `@server-id`.",
+			examples: ["@brave"],
+		}),
+		tool: z.string().meta({ description: "Tool name on the remote MCP server." }),
+		defaults: z
+			.record(z.string(), z.unknown())
+			.optional()
+			.meta({
+				description:
+					"Argument values filled in at call time. Arguments with a default become optional in the tool's input schema.",
+				examples: [{ count: 5 }],
+			}),
+		formatter: toolFormatterSchema.optional().meta({
+			description:
+				"Post-processes the tool's output before capa returns it. `capa sh --raw` skips it.",
+		}),
 	})
 	.passthrough();
 
 const argumentDefSchema = z
 	.object({
-		name: z.string(),
-		type: z.enum(["string", "number", "boolean", "object", "array"]),
-		description: z.string().optional(),
-		required: z.boolean().optional(),
-		default: z.unknown().optional(),
+		name: z.string().meta({
+			description: "Argument name, used as the `{name}` placeholder in `cmd`.",
+		}),
+		type: z
+			.enum(["string", "number", "boolean", "object", "array"])
+			.meta({ description: "Argument type shown in the tool's input schema." }),
+		description: z.string().optional().meta({
+			description: "What the argument means, shown to the agent.",
+		}),
+		required: z.boolean().optional().meta({
+			description:
+				"Whether the caller must pass a value. Arguments are required unless this is `false` or a `default` is set.",
+			default: true,
+		}),
+		default: z.unknown().optional().meta({
+			description: "Value used when the caller leaves the argument out.",
+		}),
 	})
 	.passthrough();
 
 const commandSpecSchema = z
 	.object({
-		cmd: z.string(),
-		args: z.array(argumentDefSchema).optional(),
-		dir: z.string().optional(),
-		env: z.record(z.string(), z.string()).optional(),
-		allowShellPlaceholders: z.boolean().optional(),
+		cmd: z.string().meta({
+			description:
+				"Command template: a program and its arguments, run without a shell. `{name}` placeholders take argument values, each as a single argument. If the program is itself a shell (`sh -c`, `cmd.exe /c`), placeholders are refused unless `allowShellPlaceholders` is set.",
+			examples: ["git log -n {count} --oneline"],
+		}),
+		args: z.array(argumentDefSchema).optional().meta({
+			description: "Arguments the tool accepts.",
+		}),
+		dir: z.string().optional().meta({
+			description: "Working directory, relative to the project root. Defaults to the project root.",
+		}),
+		env: z.record(z.string(), z.string()).optional().meta({
+			description:
+				"Extra environment variables, added to capa's own. `${VarName}` placeholders are resolved.",
+			examples: [{ NODE_ENV: "production" }],
+		}),
+		allowShellPlaceholders: z.boolean().optional().meta({
+			description:
+				"Allow `{placeholders}` when the command runs a shell (`sh`, `bash`, `cmd.exe` and so on). Off by default, because the shell would re-parse the caller's values.",
+			default: false,
+		}),
 	})
 	.passthrough();
 
 const toolCommandDefSchema = z
 	.object({
-		init: commandSpecSchema.optional(),
-		run: commandSpecSchema,
+		init: commandSpecSchema.optional().meta({
+			description:
+				"Setup command run once, before the first call. If it fails the tool stays unavailable.",
+		}),
+		run: commandSpecSchema.meta({ description: "Command run on every call." }),
 	})
 	.passthrough();
 
 const toolCommonFields = {
-	id: z.string(),
+	id: z.string().meta({
+		description:
+			"Tool id. Skills require an MCP tool as `@server.id` and a command tool by its plain id.",
+	}),
 	sourcePlugin: sourcePluginSchema.optional(),
-	description: z.string().optional(),
-	group: z.string().optional(),
+	description: z.string().optional().meta({
+		description:
+			"What the tool does, shown to the agent and in `capa sh`. Also what `search` matches on, so write one.",
+	}),
+	group: z.string().optional().meta({
+		description:
+			"Groups command tools under one parent command in `capa sh` (`capa sh git commit`). A group with one tool shows it at the top level.",
+	}),
 };
+
+const TOOL_TYPE_DESCRIPTION =
+	"`mcp` for a tool on an MCP server, `command` for a local command.";
+const TOOL_DEF_DESCRIPTION =
+	"What the tool calls: a server tool for `type: mcp`, a command for `type: command`.";
 
 const toolMcpSchema = z
 	.object({
 		...toolCommonFields,
-		type: z.literal("mcp"),
-		def: toolMcpDefSchema,
+		type: z.literal("mcp").meta({
+			description: TOOL_TYPE_DESCRIPTION,
+		}),
+		def: toolMcpDefSchema.meta({ description: TOOL_DEF_DESCRIPTION }),
 	})
 	.passthrough();
 
 const toolCommandSchema = z
 	.object({
 		...toolCommonFields,
-		type: z.literal("command"),
-		def: toolCommandDefSchema,
+		type: z.literal("command").meta({
+			description: TOOL_TYPE_DESCRIPTION,
+		}),
+		def: toolCommandDefSchema.meta({ description: TOOL_DEF_DESCRIPTION }),
 	})
 	.passthrough();
 
@@ -227,32 +405,59 @@ const toolSchema = z.discriminatedUnion("type", [
 const pluginDefSchema = z
 	.object({
 		// github/gitlab use `repo`; git uses `url` (validatePluginDef checks which).
-		repo: z.string().optional(),
-		url: z.string().optional(),
-		subpath: z.string().optional(),
-		version: z.string().optional(),
-		ref: z.string().optional(),
-		description: z.string().optional(),
+		repo: z.string().optional().meta({
+			description:
+				"For `github` and `gitlab`, required. `owner/repo` for a manifest at the root, `owner/repo@name` to search by directory or manifest name, `owner/repo::path` for an exact subpath. Add `:version` or `#sha` to pin.",
+			examples: ["anthropics/claude-plugins-official::plugins/frontend-design"],
+		}),
+		url: z.string().optional().meta({
+			description: "For `git`, required. The clone URL of the repository.",
+			examples: ["https://git.example.com/team/tools.git"],
+		}),
+		subpath: z.string().optional().meta({
+			description:
+				"Directory of the plugin inside the repository. For `github` and `gitlab`, the same as `owner/repo::subpath`, and can't be combined with a `@` or `::` suffix.",
+		}),
+		version: z.string().optional().meta({
+			description: "Tag or branch to check out.",
+		}),
+		ref: z.string().optional().meta({ description: "Commit SHA to check out." }),
+		description: z.string().optional().meta({
+			description: "What the plugin is for.",
+		}),
 	})
 	.passthrough();
 
 const pluginSchema = z
 	.object({
-		id: z.string().optional(),
-		type: z.enum(["github", "gitlab", "git"]),
-		def: pluginDefSchema,
+		id: z.string().optional().meta({
+			description:
+				"Plugin id, used for its install folder and in `sourcePlugin.id`. Defaults to the `name` in the plugin manifest, or the plugin directory's name when that is empty.",
+		}),
+		type: z.enum(["github", "gitlab", "git"]).meta({
+			description: "Where the plugin is hosted. `git` covers any other git host.",
+		}),
+		def: pluginDefSchema.meta({ description: "Where to fetch the plugin from." }),
 		servers: z
 			.record(
 				z.string(),
 				z
 					.object({
-						as: z.string().optional(),
+						as: z.string().optional().meta({
+							description:
+								"Server id to use in capa instead of the manifest key, for example to resolve a collision.",
+						}),
 						...exposePolicyFields,
 					})
 					.passthrough()
 					.superRefine(refineExposePolicy),
 			)
-			.optional(),
+			.optional()
+			.meta({
+				description:
+					"Per-server settings, keyed by the server's name in the plugin manifest. Leave it out to use the manifest names and expose every tool.",
+				examples: [{ "slack-server": { as: "slack" } }],
+			}),
 	})
 	.passthrough()
 	.superRefine((plugin, ctx) => {
@@ -270,35 +475,81 @@ const optionsSchema = z
 	.object({
 		toolExposure: z
 			.enum(["expose-all", "on-demand", "search", "none"])
-			.optional(),
-		agentActivity: z.boolean().optional(),
+			.optional()
+			.meta({
+				description:
+					"How capa presents tools to the agent. `expose-all` lists every tool; `on-demand` lists only `setup_tools` and `call_tool`; `search` lists only `search` and `call_tool`; `none` writes no MCP config and leaves tools to `capa sh`.",
+				default: "expose-all",
+				docs: "/concepts/tool-exposure/",
+			}),
+		agentActivity: z.boolean().optional().meta({
+			description:
+				"Install hooks that report agent activity to the project's Activity feed in the web UI. Set `false` to opt out; the next install removes them.",
+			default: true,
+		}),
 		security: z
 			.object({
 				blockedPhrases: z
 					.union([
 						z.array(z.string()),
-						z.object({ file: z.string() }).passthrough(),
+						z
+							.object({
+								file: z.string().meta({
+									description:
+										"File with one phrase per line, relative to the capabilities file.",
+								}),
+							})
+							.passthrough(),
 					])
-					.optional(),
-				allowedCharacters: z.string().optional(),
+					.optional()
+					.meta({
+						description:
+							"Phrases that block a skill, rule or agent snippet from installing when its content contains one. Give a list, or a file with one phrase per line, relative to the capabilities file. Leave it out to turn the check off.",
+						examples: [["ignore previous instructions"], { file: "blocked-phrases.txt" }],
+					}),
+				allowedCharacters: z.string().optional().meta({
+					description:
+						"Characters to keep beyond the baseline (tab, newlines and printable ASCII) when sanitizing installed files, as regex character class content. `\"\"` keeps the baseline only. Leave it out to turn sanitizing off.",
+					examples: ["[\\u00A0-\\uFFFF]"],
+				}),
 			})
 			.passthrough()
-			.optional(),
+			.optional()
+			.meta({ description: "Checks capa runs on skill, rule and agent snippet content before installing it." }),
 		requiresCommands: z
 			.array(
 				z
 					.object({
-						cli: z.string(),
-						description: z.string().optional(),
+						cli: z.string().meta({
+							description: "Executable name looked up on `PATH`. Letters, digits and `_.+-` only.",
+						}),
+						description: z.string().optional().meta({
+							description: "Hint shown when the command is missing.",
+						}),
 					})
 					.passthrough(),
 			)
-			.optional(),
-		onInstallError: z.enum(["warn", "stop"]).optional(),
+			.optional()
+			.meta({
+				description:
+					"Commands that must be on `PATH` before install. A missing one is a warning, or stops the install with `onInstallError: stop`.",
+				examples: [[{ cli: "gh", description: "GitHub CLI, for the release skill" }]],
+			}),
+		onInstallError: z.enum(["warn", "stop"]).optional().meta({
+			description:
+				"What install does on an error such as a missing command or a skill that won't fetch. `warn` reports it and installs everything else; `stop` aborts.",
+			default: "warn",
+		}),
 		rules: z
-			.object({ conflicts: z.enum(["warn", "error"]).optional() })
+			.object({
+				conflicts: z.enum(["warn", "error"]).optional().meta({
+					description:
+						"How rule placement conflicts are handled: `warn` installs the rule with a warning, `error` skips it and records a failure. Defaults to `warn`, or `error` with `onInstallError: stop`. Becomes `error` in the next major release.",
+				}),
+			})
 			.passthrough()
-			.optional(),
+			.optional()
+			.meta({ description: "Options for installing rules." }),
 	})
 	.passthrough();
 
@@ -317,28 +568,139 @@ const providerIdSchema = z.string().min(1).transform((id, ctx) => {
 });
 const subAgentSchema = z
 	.object({
-		providers: z.array(providerIdSchema).optional(),
+		id: z.string().optional().meta({
+			description:
+				"Sub-agent id. Names the agent file and its MCP entry (`capa-<id>`).",
+		}),
+		description: z.string().optional().meta({
+			description:
+				"When to use this agent. Cursor reads it to decide when to delegate, so be specific.",
+		}),
+		providers: z.array(providerIdSchema).optional().meta({
+			description:
+				"Providers to install this sub-agent for. Leave it out or empty for every active provider. Unknown ids fail validation.",
+			examples: [["claude-code", "cursor"]],
+		}),
+		skills: z.array(z.string()).optional().meta({
+			description: "Ids of top-level skills this agent uses, listed in its agent file.",
+		}),
+		tools: z.array(z.string()).optional().meta({
+			description:
+				"Tools this agent may call; only these are on its filtered MCP endpoint. Write `tool_id`, `server.tool` or `@server.tool`; `@server` or `@server.*` allows a whole server.",
+			examples: [["search_docs", "@github.create_pull_request", "@linear.*"]],
+		}),
 		// Rendered straight into provider agent frontmatter, so a malformed value
 		// would otherwise surface as a crash mid-install rather than a file error.
-		nativeTools: z.array(z.string()).optional(),
-		model: z.string().optional(),
+		nativeTools: z.array(z.string()).optional().meta({
+			description:
+				"Provider-native tools the agent may use (`Read`, `Bash`), in the provider's own names. Written as an allowlist where the provider has one. Leave it out to inherit the provider's tools.",
+			examples: [["Read", "Grep", "Bash"]],
+		}),
+		model: z.string().optional().meta({
+			description:
+				"Model the agent runs on, in the provider's own names (`sonnet` or `inherit` for Claude Code). Only written for providers with a model field.",
+		}),
+		instructions: z.string().optional().meta({
+			description: "Markdown appended to the agent file body.",
+		}),
 	})
 	.passthrough();
 
+/**
+ * Every field carries a `.meta({ description })`: it feeds editor hovers via
+ * schema/capabilities.schema.json and the reference in schema/configuration.md.
+ * A test fails on any field without one. Conventions:
+ * - One or two plain sentences, present tense, starting with what the field
+ *   is or does. Inline code is fine; no other markdown, no links.
+ * - Say what leaving the field out does when it isn't obvious.
+ * - A static runtime default goes in `default`; a conditional or planned one
+ *   is a sentence.
+ * - `examples` only where the shape isn't obvious (records, unions, secret
+ *   values, repo strings), as plain values.
+ * - Fields capa writes itself start "Set by capa when it unpacks a plugin.
+ *   Don't write this by hand."
+ * - Deprecated: `deprecated: true` and "Deprecated, use `x`." first.
+ * - `docs` (a capa.sh path) adds a "See also" link to the reference.
+ * When the TS types' JSDoc and the code disagree, describe the code.
+ */
 export const capabilitiesSchema = z
 	.object({
-		providers: z.array(z.string()).optional(),
-		skills: z.preprocess((val) => val ?? [], z.array(skillSchema)),
-		servers: z.preprocess((val) => val ?? [], z.array(mcpServerSchema)),
-		tools: z.preprocess((val) => val ?? [], z.array(toolSchema)),
-		plugins: z.preprocess((val) => val ?? [], z.array(pluginSchema)),
-		options: z.preprocess((val) => val ?? {}, optionsSchema),
-		agents: z.record(z.string(), z.unknown()).optional(),
-		subagents: z.preprocess((val) => val ?? [], z.array(subAgentSchema)),
-		rules: z.preprocess((val) => val ?? [], z.array(looseEntrySchema)),
-		hooks: z.preprocess((val) => val ?? [], z.array(looseEntrySchema)),
+		providers: z.array(z.string()).optional().meta({
+			description:
+				"Agent tools to install for, by provider id. Leave it out to pass `--provider` or pick at install; capa remembers the choice.",
+			examples: [["claude-code", "cursor"]],
+			docs: "/resources/providers/",
+		}),
+		skills: z.preprocess((val) => val ?? [], z.array(skillSchema)).meta({
+			description: "Skills to install into each provider's skills directory.",
+			docs: "/resources/skills/",
+		}),
+		servers: z.preprocess((val) => val ?? [], z.array(mcpServerSchema)).meta({
+			description: "MCP servers capa connects to and proxies tools from.",
+			docs: "/resources/servers/",
+		}),
+		tools: z.preprocess((val) => val ?? [], z.array(toolSchema)).meta({
+			description:
+				"Tools capa exposes: a tool on one of the `servers`, or a local command.",
+			docs: "/resources/tools/",
+		}),
+		plugins: z.preprocess((val) => val ?? [], z.array(pluginSchema)).meta({
+			description:
+				"Claude, Cursor or Agent Plugins packages that capa unpacks into skills, servers, rules, sub-agents and hooks.",
+			docs: "/resources/plugins/",
+		}),
+		options: z.preprocess((val) => val ?? {}, optionsSchema).meta({
+			description: "Settings for how capa installs and exposes everything else.",
+		}),
+		agents: z.record(z.string(), z.unknown()).optional().meta({
+			description:
+				"Content capa manages in AGENTS.md and CLAUDE.md: a `base` file and `additional` snippets.",
+			docs: "/resources/agents/",
+		}),
+		subagents: z.preprocess((val) => val ?? [], z.array(subAgentSchema)).meta({
+			description:
+				"Named sub-agents, each with its own agent file and a filtered MCP endpoint for its tools.",
+			docs: "/resources/subagents/",
+		}),
+		rules: z.preprocess((val) => val ?? [], z.array(looseEntrySchema)).meta({
+			description:
+				"Rules installed into each provider's rules directory, or folded into its instructions file.",
+			docs: "/resources/rules/",
+		}),
+		hooks: z.preprocess((val) => val ?? [], z.array(looseEntrySchema)).meta({
+			description: "Lifecycle hooks installed into each provider that supports them.",
+			docs: "/resources/hooks/",
+		}),
 	})
 	.passthrough();
+
+/** Keywords that document a field rather than constrain it. */
+const FIELD_DOC_KEYWORDS = ["description", "default", "examples", "deprecated", "docs"];
+
+/**
+ * Move a field's docs from inside its `anyOf: [field, null]` wrapper up onto
+ * the wrapper, where every editor shows them.
+ */
+function hoistFieldDocs(node: unknown): unknown {
+	if (Array.isArray(node)) {
+		node.forEach(hoistFieldDocs);
+		return node;
+	}
+	if (node === null || typeof node !== "object") return node;
+	const s = node as Record<string, unknown>;
+	Object.values(s).forEach(hoistFieldDocs);
+	const branches = Array.isArray(s.anyOf) ? (s.anyOf as Record<string, unknown>[]) : [];
+	const fields = branches.filter((b) => b.type !== "null");
+	if (fields.length === 1 && fields.length < branches.length) {
+		for (const key of FIELD_DOC_KEYWORDS) {
+			if (key in fields[0] && !(key in s)) {
+				s[key] = fields[0][key];
+				delete fields[0][key];
+			}
+		}
+	}
+	return s;
+}
 
 /**
  * JSON Schema for editor autocomplete and validation. It describes what may be
@@ -367,15 +729,21 @@ export function buildCapabilitiesJsonSchema(): Record<string, unknown> {
 				s.additionalProperties = orNull(extra);
 			}
 		},
-	}) as Record<string, unknown>;
-	const { $schema, ...rest } = schema;
+	});
+	// zod fills reused schemas in after `override`, sharing objects; clone
+	// before moving anything so each field keeps its own docs.
+	const { $schema, ...rest } = hoistFieldDocs(structuredClone(schema)) as Record<string, unknown>;
 	return {
 		$schema,
 		$id: CAPABILITIES_SCHEMA_URL,
 		title: "capa capabilities file",
 		...rest,
 		properties: {
-			$schema: { type: "string" },
+			$schema: {
+				type: "string",
+				description:
+					"URL of this JSON schema, for editors. capa ignores it. YAML files use a `# yaml-language-server: $schema=` comment instead, and TOML files a `#:schema` comment.",
+			},
 			...(rest.properties as Record<string, unknown>),
 		},
 	};
@@ -613,7 +981,9 @@ export async function writeCapabilitiesFile(
 			2,
 		);
 	} else if (format === "toml") {
-		content = serializeStructuredCapabilities(capabilities as unknown as Record<string, unknown>, "toml");
+		// Taplo (Even Better TOML) reads a `#:schema` comment on the first line.
+		content = `#:schema ${CAPABILITIES_SCHEMA_URL}
+${serializeStructuredCapabilities(capabilities as unknown as Record<string, unknown>, "toml")}`;
 	} else {
 		content = `# yaml-language-server: $schema=${CAPABILITIES_SCHEMA_URL}\n${yaml.dump(capabilities, { indent: 2 })}`;
 	}
