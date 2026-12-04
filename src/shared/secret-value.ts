@@ -18,13 +18,26 @@ export type SecretValue =
 	| { fromFile: string };
 
 const fromEnvSchema = z
-	.object({ fromEnv: z.string().min(1) })
+	.object({
+		fromEnv: z.string().min(1).meta({
+			description: "Read the value from this environment variable when capa connects to the server.",
+		}),
+	})
 	.strict();
 const fromCommandSchema = z
-	.object({ fromCommand: z.string().min(1) })
+	.object({
+		fromCommand: z.string().min(1).meta({
+			description: "Run this command when capa connects to the server and use its trimmed stdout.",
+		}),
+	})
 	.strict();
 const fromFileSchema = z
-	.object({ fromFile: z.string().min(1) })
+	.object({
+		fromFile: z.string().min(1).meta({
+			description:
+				"Read the value from this file, relative to the project root, without its trailing newline.",
+		}),
+	})
 	.strict();
 
 export const secretValueSchema: z.ZodType<SecretValue> = z.union([

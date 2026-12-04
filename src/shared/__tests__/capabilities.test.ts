@@ -14,6 +14,7 @@ import {
   CAPABILITIES_SCHEMA_URL,
 } from '../capabilities';
 import { logger } from '../logger';
+import { walkSchemaFields } from '../config-reference';
 import { mkdtempSync, rmSync } from 'fs';
 import { readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
@@ -103,7 +104,37 @@ describe('capabilities', () => {
     it('lets optional fields be null in the JSON Schema, as stripNulls does', () => {
       const servers = (buildCapabilitiesJsonSchema().properties as any).servers.anyOf[0].items;
       expect(servers.properties.description.anyOf).toContainEqual({ type: 'null' });
-      expect(servers.properties.id).toEqual({ type: 'string' });
+      expect(servers.properties.id.type).toBe('string');
+      expect(servers.properties.id.anyOf).toBeUndefined();
+    });
+
+    it('describes every field in the JSON Schema', () => {
+      // rules, hooks, agents and servers[].def.oauth2 are loose until Wave 2d,
+      // so they have no child fields yet; once tightened, theirs need text too.
+      const missing = walkSchemaFields(buildCapabilitiesJsonSchema())
+        .filter((f) => typeof f.schema.description !== 'string' || !f.schema.description.trim())
+        .map((f) => f.path);
+      expect(missing).toEqual([]);
+      expect(walkSchemaFields(buildCapabilitiesJsonSchema()).map((f) => f.path)).toContain('tools[].def.run.args[].name');
+    });
+
+    it('puts field docs and static defaults on the null wrapper, where editors show them', () => {
+      const props = buildCapabilitiesJsonSchema().properties as any;
+      const options = props.options.allOf?.[0] ?? props.options.anyOf[0];
+      const defaults: Record<string, unknown> = {
+        toolExposure: 'expose-all',
+        agentActivity: true,
+        onInstallError: 'warn',
+      };
+      for (const [key, value] of Object.entries(defaults)) {
+        expect(options.properties[key].default).toBe(value);
+        expect(options.properties[key].description).toBeString();
+        expect(options.properties[key].anyOf[0].description).toBeUndefined();
+      }
+      const server = props.servers.anyOf[0].items;
+      expect(server.properties.expose.default).toBe('all');
+      const tool = props.tools.anyOf[0].items.oneOf[0];
+      expect(tool.properties.def.properties.formatter.anyOf[0].properties.timeout.default).toBe(3000);
     });
 
     it('passes through a fully populated valid capabilities object unchanged', () => {
@@ -485,6 +516,8 @@ describe('capabilities', () => {
       expect(parsed.skills?.map((s) => s.id)).toEqual(
         capabilities.skills.map((s) => s.id),
       );
+      expect(await readFile(filePath, 'utf-8')).toStartWith(`#:schema ${CAPABILITIES_SCHEMA_URL}
+`);
       expect(parsed.options?.toolExposure).toBe('search');
       expect(parsed.servers).toEqual([]);
       expect(parsed.plugins).toEqual([]);
