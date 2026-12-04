@@ -116,5 +116,6 @@ describe('config reference', () => {
     expect(page).toContain('See also: [Tool exposure](https://capa.sh/concepts/tool-exposure/)');
     expect(page).toContain('### `tools[].def.server`\n\nOnly when `type: mcp`.');
     expect(page).toContain('- Default: `"expose-all"`');
+    expect(page).toContain('### `tools[].type`\n\n- Type: `"mcp" | "command"`');
   });
 });

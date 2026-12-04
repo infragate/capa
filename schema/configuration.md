@@ -18,7 +18,7 @@ Point your editor at the JSON schema to get autocomplete, validation and these d
 { "$schema": "https://raw.githubusercontent.com/infragate/capa/main/schema/capabilities.schema.json" }
 ```
 
-In the paths below, `[]` marks an item of a list and `<key>` a name you choose. Examples show YAML and TOML; JSON has the same shape as YAML.
+In the paths below, `[]` marks an item of a list and `<key>` a name you choose. Examples show YAML and TOML; JSON has the same shape as YAML. Each example shows only its own field, in place: a real entry also needs its other required fields, such as `id` and `type`.
 
 <a id="$schema"></a>
 
@@ -584,7 +584,7 @@ Groups command tools under one parent command in `capa sh` (`capa sh git commit`
 
 ### `tools[].type`
 
-- Type: `"mcp"`
+- Type: `"mcp" | "command"`
 - Required: yes
 
 `mcp` for a tool on an MCP server, `command` for a local command.
@@ -674,7 +674,7 @@ Only when `type: mcp`.
 - Type: `string`
 - Required: yes
 
-Shell command that reads the tool output on stdin and writes the formatted output to stdout, for example a `jq` filter. It runs as an operator command, so never re-execute what it reads.
+Program and arguments that read the tool output on stdin and write the formatted output to stdout, for example a `jq` filter. It runs without a shell, so pipes and redirects need an explicit `sh -c`. Never re-execute what it reads.
 
 ```yaml title="capabilities.yaml"
 tools:
@@ -719,7 +719,7 @@ Only when `type: command`.
 - Type: `string`
 - Required: yes
 
-Command template. `{name}` placeholders take argument values, each as a single argv element; no shell is involved.
+Command template: a program and its arguments, run without a shell. `{name}` placeholders take argument values, each as a single argument. If the program is itself a shell (`sh -c`, `cmd.exe /c`), placeholders are refused unless `allowShellPlaceholders` is set.
 
 ```yaml title="capabilities.yaml"
 tools:
@@ -862,7 +862,7 @@ Only when `type: command`.
 - Type: `string`
 - Required: yes
 
-Command template. `{name}` placeholders take argument values, each as a single argv element; no shell is involved.
+Command template: a program and its arguments, run without a shell. `{name}` placeholders take argument values, each as a single argument. If the program is itself a shell (`sh -c`, `cmd.exe /c`), placeholders are refused unless `allowShellPlaceholders` is set.
 
 ```yaml title="capabilities.yaml"
 tools:
@@ -1001,7 +1001,7 @@ See also: [Plugins](https://capa.sh/resources/plugins/)
 
 - Type: `string`
 
-Plugin id. Defaults to the `@` or `::` suffix of `def.repo`, or the last segment of the repository.
+Plugin id, used for its install folder and in `sourcePlugin.id`. Defaults to the `name` in the plugin manifest, or the plugin directory's name when that is empty.
 
 <a id="plugins.type"></a>
 

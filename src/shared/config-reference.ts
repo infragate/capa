@@ -292,7 +292,7 @@ Point your editor at the JSON schema to get autocomplete, validation and these d
 { "$schema": "${schemaUrl}" }
 \`\`\`
 
-In the paths below, \`[]\` marks an item of a list and \`<key>\` a name you choose. Examples show YAML and TOML; JSON has the same shape as YAML.
+In the paths below, \`[]\` marks an item of a list and \`<key>\` a name you choose. Examples show YAML and TOML; JSON has the same shape as YAML. Each example shows only its own field, in place: a real entry also needs its other required fields, such as \`id\` and \`type\`.
 `;
 }
 
