@@ -265,7 +265,7 @@ const toolFormatterSchema = z
 	.object({
 		cmd: z.string().meta({
 			description:
-				"Shell command that reads the tool output on stdin and writes the formatted output to stdout, for example a `jq` filter. It runs as an operator command, so never re-execute what it reads.",
+				"Program and arguments that read the tool output on stdin and write the formatted output to stdout, for example a `jq` filter. It runs without a shell, so pipes and redirects need an explicit `sh -c`. Never re-execute what it reads.",
 			examples: ["jq -r '.rows[] | @tsv'"],
 		}),
 		timeout: z.number().optional().meta({
@@ -324,7 +324,7 @@ const commandSpecSchema = z
 	.object({
 		cmd: z.string().meta({
 			description:
-				"Command template. `{name}` placeholders take argument values, each as a single argv element; no shell is involved.",
+				"Command template: a program and its arguments, run without a shell. `{name}` placeholders take argument values, each as a single argument. If the program is itself a shell (`sh -c`, `cmd.exe /c`), placeholders are refused unless `allowShellPlaceholders` is set.",
 			examples: ["git log -n {count} --oneline"],
 		}),
 		args: z.array(argumentDefSchema).optional().meta({
@@ -432,7 +432,7 @@ const pluginSchema = z
 	.object({
 		id: z.string().optional().meta({
 			description:
-				"Plugin id. Defaults to the `@` or `::` suffix of `def.repo`, or the last segment of the repository.",
+				"Plugin id, used for its install folder and in `sourcePlugin.id`. Defaults to the `name` in the plugin manifest, or the plugin directory's name when that is empty.",
 		}),
 		type: z.enum(["github", "gitlab", "git"]).meta({
 			description: "Where the plugin is hosted. `git` covers any other git host.",
@@ -492,7 +492,14 @@ const optionsSchema = z
 				blockedPhrases: z
 					.union([
 						z.array(z.string()),
-						z.object({ file: z.string() }).passthrough(),
+						z
+							.object({
+								file: z.string().meta({
+									description:
+										"File with one phrase per line, relative to the capabilities file.",
+								}),
+							})
+							.passthrough(),
 					])
 					.optional()
 					.meta({

@@ -907,7 +907,7 @@
                             "properties": {
                               "cmd": {
                                 "type": "string",
-                                "description": "Shell command that reads the tool output on stdin and writes the formatted output to stdout, for example a `jq` filter. It runs as an operator command, so never re-execute what it reads.",
+                                "description": "Program and arguments that read the tool output on stdin and write the formatted output to stdout, for example a `jq` filter. It runs without a shell, so pipes and redirects need an explicit `sh -c`. Never re-execute what it reads.",
                                 "examples": [
                                   "jq -r '.rows[] | @tsv'"
                                 ]
@@ -1046,7 +1046,7 @@
                             "properties": {
                               "cmd": {
                                 "type": "string",
-                                "description": "Command template. `{name}` placeholders take argument values, each as a single argv element; no shell is involved.",
+                                "description": "Command template: a program and its arguments, run without a shell. `{name}` placeholders take argument values, each as a single argument. If the program is itself a shell (`sh -c`, `cmd.exe /c`), placeholders are refused unless `allowShellPlaceholders` is set.",
                                 "examples": [
                                   "git log -n {count} --oneline"
                                 ]
@@ -1251,7 +1251,7 @@
                         "properties": {
                           "cmd": {
                             "type": "string",
-                            "description": "Command template. `{name}` placeholders take argument values, each as a single argv element; no shell is involved.",
+                            "description": "Command template: a program and its arguments, run without a shell. `{name}` placeholders take argument values, each as a single argument. If the program is itself a shell (`sh -c`, `cmd.exe /c`), placeholders are refused unless `allowShellPlaceholders` is set.",
                             "examples": [
                               "git log -n {count} --oneline"
                             ]
@@ -1431,7 +1431,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Plugin id. Defaults to the `@` or `::` suffix of `def.repo`, or the last segment of the repository."
+                "description": "Plugin id, used for its install folder and in `sourcePlugin.id`. Defaults to the `name` in the plugin manifest, or the plugin directory's name when that is empty."
               },
               "type": {
                 "type": "string",
@@ -1717,7 +1717,8 @@
                                               "type": "object",
                                               "properties": {
                                                 "file": {
-                                                  "type": "string"
+                                                  "type": "string",
+                                                  "description": "File with one phrase per line, relative to the capabilities file."
                                                 }
                                               },
                                               "required": [

@@ -111,11 +111,22 @@ describe('capabilities', () => {
     it('describes every field in the JSON Schema', () => {
       // rules, hooks, agents and servers[].def.oauth2 are loose until Wave 2d,
       // so they have no child fields yet; once tightened, theirs need text too.
-      const missing = walkSchemaFields(buildCapabilitiesJsonSchema())
+      // inline: also the fields of single-key objects (secret sources, { file }).
+      const fields = walkSchemaFields(buildCapabilitiesJsonSchema(), { inline: true });
+      const missing = fields
         .filter((f) => typeof f.schema.description !== 'string' || !f.schema.description.trim())
         .map((f) => f.path);
       expect(missing).toEqual([]);
-      expect(walkSchemaFields(buildCapabilitiesJsonSchema()).map((f) => f.path)).toContain('tools[].def.run.args[].name');
+      const paths = fields.map((f) => f.path);
+      expect(paths).toContain('tools[].def.run.args[].name');
+      expect(paths).toContain('servers[].def.env.<key>.fromCommand');
+      expect(paths).toContain('options.security.blockedPhrases.file');
+    });
+
+    it('lists every value a discriminated field accepts', () => {
+      const type = walkSchemaFields(buildCapabilitiesJsonSchema()).find((f) => f.path === 'tools[].type')!;
+      expect(type.schema.anyOf.map((s: any) => s.const)).toEqual(['mcp', 'command']);
+      expect(type.schema.description).toBeString();
     });
 
     it('puts field docs and static defaults on the null wrapper, where editors show them', () => {
