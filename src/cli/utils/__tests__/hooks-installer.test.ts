@@ -51,7 +51,7 @@ describe('hooks-installer (claude inline-config)', () => {
     rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it('writes a claude entry into .claude/settings.json and records it in managed_hooks', async () => {
+  it('writes a claude entry into .claude/settings.local.json and records it in managed_hooks', async () => {
     const hooks: Hook[] = [
       {
         id: 'audit-bash',
@@ -74,8 +74,9 @@ describe('hooks-installer (claude inline-config)', () => {
     expect(result.installed).toBe(1);
     expect(result.warnings).toEqual([]);
 
-    const settingsPath = join(projectPath, '.claude', 'settings.json');
+    const settingsPath = join(projectPath, '.claude', 'settings.local.json');
     expect(existsSync(settingsPath)).toBe(true);
+    expect(existsSync(join(projectPath, '.claude', 'settings.json'))).toBe(false);
     const config = JSON.parse(readFileSync(settingsPath, 'utf-8')) as Record<string, any>;
     const events = config.hooks.PreToolUse;
     expect(Array.isArray(events)).toBe(true);
@@ -91,8 +92,29 @@ describe('hooks-installer (claude inline-config)', () => {
     expect(JSON.parse(rows[0].locator)).toEqual(['PreToolUse', 0, 'hooks', 0]);
   });
 
+  it('passthrough installs also write to .claude/settings.local.json', async () => {
+    await installHooks({
+      projectPath,
+      projectId,
+      capabilitiesFilePath: join(projectPath, 'capabilities.yaml'),
+      hooks: [{ id: 'pt', on: 'sessionStart', command: 'echo pt' }],
+      providers: ['claude-code'],
+      db,
+      authFetch: makeAuthFetch(),
+      getRepoSnapshot: stubGetRepoSnapshot,
+      trackManaged: false,
+      nameTagPrefix: '',
+    });
+    expect(existsSync(join(projectPath, '.claude', 'settings.json'))).toBe(false);
+    const local = JSON.parse(
+      readFileSync(join(projectPath, '.claude', 'settings.local.json'), 'utf-8'),
+    ) as any;
+    expect(local.hooks.SessionStart[0].hooks[0].command).toBe('echo pt');
+    expect(db.getManagedHooks(projectId)).toEqual([]);
+  });
+
   it('preserves user-authored entries when capa upserts its own', async () => {
-    const settingsPath = join(projectPath, '.claude', 'settings.json');
+    const settingsPath = join(projectPath, '.claude', 'settings.local.json');
     require('fs').mkdirSync(join(projectPath, '.claude'), { recursive: true });
     writeFileSync(
       settingsPath,
@@ -191,7 +213,7 @@ describe('hooks-installer (claude inline-config)', () => {
     expect(result.installed).toBe(1);
 
     const settings = JSON.parse(
-      readFileSync(join(projectPath, '.claude', 'settings.json'), 'utf-8'),
+      readFileSync(join(projectPath, '.claude', 'settings.local.json'), 'utf-8'),
     ) as any;
     const entry = settings.hooks.PostToolUse[0].hooks[0];
     // Relative, forward-slashed, ./-prefixed — and crucially NOT absolute.
@@ -232,7 +254,7 @@ describe('hooks-installer (claude inline-config)', () => {
     expect(result.installed).toBe(1);
 
     const settings = JSON.parse(
-      readFileSync(join(projectPath, '.claude', 'settings.json'), 'utf-8'),
+      readFileSync(join(projectPath, '.claude', 'settings.local.json'), 'utf-8'),
     ) as any;
     const entry = settings.hooks.PostToolUse[0].hooks[0];
     expect(entry.command).toBe(scriptPath);
@@ -268,7 +290,7 @@ describe('hooks-installer (claude inline-config)', () => {
     expect(result.warnings).toEqual([]);
 
     const settings = JSON.parse(
-      readFileSync(join(projectPath, '.claude', 'settings.json'), 'utf-8'),
+      readFileSync(join(projectPath, '.claude', 'settings.local.json'), 'utf-8'),
     ) as any;
     const entry = settings.hooks.PreToolUse[0].hooks[0];
     expect(entry.type).toBe('prompt');
@@ -594,7 +616,7 @@ describe('hooks-installer — pruneOrphanHooks / cleanHooks', () => {
     expect(remaining[0].hookId).toBe('a');
 
     const settings = JSON.parse(
-      readFileSync(join(projectPath, '.claude', 'settings.json'), 'utf-8'),
+      readFileSync(join(projectPath, '.claude', 'settings.local.json'), 'utf-8'),
     ) as any;
     const bashHooks = settings.hooks.PreToolUse[0].hooks;
     expect(bashHooks).toHaveLength(1);
@@ -691,7 +713,7 @@ describe('hooks-installer — pruneOrphanHooks / cleanHooks', () => {
       projectId,
       providerId: 'claude-code',
       hookId: 'orphan',
-      configPath: join(projectPath, '.claude', 'settings.json'),
+      configPath: join(projectPath, '.claude', 'settings.local.json'),
       locator: '"not-an-array"',
       scriptPath: null,
     });
@@ -719,10 +741,205 @@ describe('hooks-installer — pruneOrphanHooks / cleanHooks', () => {
     const { removed } = cleanHooks(projectPath, projectId, db);
     expect(removed).toBe(1);
     expect(db.getManagedHooks(projectId)).toEqual([]);
-    const settings = JSON.parse(
-      readFileSync(join(projectPath, '.claude', 'settings.json'), 'utf-8'),
-    ) as any;
-    expect(settings.hooks).toBeUndefined();
+    // capa's per-clone file held only capa entries, so it is deleted.
+    expect(existsSync(join(projectPath, '.claude', 'settings.local.json'))).toBe(false);
+  });
+
+  it('cleanHooks keeps a local file that still has other content', async () => {
+    const localPath = join(projectPath, '.claude', 'settings.local.json');
+    require('fs').mkdirSync(join(projectPath, '.claude'), { recursive: true });
+    writeFileSync(localPath, JSON.stringify({ permissions: { allow: ['Bash(ls)'] } }));
+    await installHooks({
+      projectPath,
+      projectId,
+      capabilitiesFilePath: join(projectPath, 'capabilities.yaml'),
+      hooks: [{ id: 'a', on: 'beforeShell', command: 'echo a' }],
+      providers: ['claude-code'],
+      db,
+      authFetch: makeAuthFetch(),
+      getRepoSnapshot: stubGetRepoSnapshot,
+    });
+
+    cleanHooks(projectPath, projectId, db);
+    expect(JSON.parse(readFileSync(localPath, 'utf-8'))).toEqual({
+      permissions: { allow: ['Bash(ls)'] },
+    });
+  });
+
+  it('moves capa entries out of .claude/settings.json into settings.local.json (#380)', async () => {
+    // Pre-#380 state: capa wrote its entry into the shared settings.json
+    // next to the team's permissions and a hand-written hook.
+    const sharedPath = join(projectPath, '.claude', 'settings.json');
+    const localPath = join(projectPath, '.claude', 'settings.local.json');
+    require('fs').mkdirSync(join(projectPath, '.claude'), { recursive: true });
+    writeFileSync(sharedPath, JSON.stringify({
+      permissions: { allow: ['Bash(npm test)'] },
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: 'Bash',
+            hooks: [
+              { type: 'command', command: 'user-script' },
+              { name: 'capa:shared-remote', type: 'command', command: 'old-path' },
+            ],
+          },
+        ],
+      },
+    }, null, 2));
+    const scriptDir = join(tempDir, 'scripts');
+    require('fs').mkdirSync(scriptDir, { recursive: true });
+    const scriptPath = join(scriptDir, 'shared-remote');
+    writeFileSync(scriptPath, 'echo hi\n');
+    db.upsertManagedHook({
+      projectId,
+      providerId: 'claude-code',
+      hookId: 'shared-remote',
+      configPath: sharedPath,
+      locator: JSON.stringify(['PreToolUse', 0, 'hooks', 1]),
+      scriptPath,
+    });
+
+    const hooks: Hook[] = [{ id: 'shared-remote', on: 'beforeShell', command: 'echo capa' }];
+    const runOnce = async () => {
+      const prune = pruneOrphanHooks(projectPath, projectId, hooks, ['claude-code'], db);
+      await installHooks({
+        projectPath,
+        projectId,
+        capabilitiesFilePath: join(projectPath, 'capabilities.yaml'),
+        hooks,
+        providers: ['claude-code'],
+        db,
+        authFetch: makeAuthFetch(),
+        getRepoSnapshot: stubGetRepoSnapshot,
+      });
+      return prune;
+    };
+
+    const first = await runOnce();
+    expect(first.warnings).toEqual([]);
+    // A move is not reported as a removal.
+    expect(first.removed).toBe(0);
+
+    const shared = JSON.parse(readFileSync(sharedPath, 'utf-8')) as any;
+    expect(shared.permissions).toEqual({ allow: ['Bash(npm test)'] });
+    expect(shared.hooks.PreToolUse[0].hooks).toEqual([{ type: 'command', command: 'user-script' }]);
+
+    const local = JSON.parse(readFileSync(localPath, 'utf-8')) as any;
+    expect(local.hooks.PreToolUse[0].hooks[0].name).toBe('capa:shared-remote');
+    const rows = db.getManagedHooks(projectId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].configPath).toBe(localPath);
+    // The materialised script is reused, not deleted.
+    expect(existsSync(scriptPath)).toBe(true);
+
+    // Second run is a no-op on both files.
+    const sharedBefore = readFileSync(sharedPath, 'utf-8');
+    const localBefore = readFileSync(localPath, 'utf-8');
+    const second = await runOnce();
+    expect(second.removed).toBe(0);
+    expect(readFileSync(sharedPath, 'utf-8')).toBe(sharedBefore);
+    expect(readFileSync(localPath, 'utf-8')).toBe(localBefore);
+  });
+
+  describe('moving out of .claude/settings.json', () => {
+    const SHARED_ENTRY = { name: 'capa:a', type: 'command', command: 'old' };
+    const sharedPath = () => join(projectPath, '.claude', 'settings.json');
+    const localPath = () => join(projectPath, '.claude', 'settings.local.json');
+    const seedOldRow = (configPath: string) =>
+      db.upsertManagedHook({
+        projectId,
+        providerId: 'claude-code',
+        hookId: 'a',
+        configPath,
+        locator: JSON.stringify(['SessionStart', 0, 'hooks', 0]),
+        scriptPath: null,
+      });
+    const seedShared = (raw?: string) => {
+      require('fs').mkdirSync(join(projectPath, '.claude'), { recursive: true });
+      writeFileSync(sharedPath(), raw ?? JSON.stringify({ hooks: { SessionStart: [{ hooks: [SHARED_ENTRY] }] } }));
+      seedOldRow(sharedPath());
+    };
+    const install = (hooks: Hook[] = [{ id: 'a', on: 'sessionStart', command: 'new' }], fetchBody?: AuthenticatedFetch) =>
+      installHooks({
+        projectPath,
+        projectId,
+        capabilitiesFilePath: join(projectPath, 'capabilities.yaml'),
+        hooks,
+        providers: ['claude-code'],
+        db,
+        authFetch: fetchBody ?? makeAuthFetch(),
+        getRepoSnapshot: stubGetRepoSnapshot,
+      });
+
+    it('never deletes the old shared file when a move empties it', async () => {
+      seedShared();
+      await install();
+      expect(JSON.parse(readFileSync(sharedPath(), 'utf-8'))).toEqual({});
+      expect(db.getManagedHooks(projectId)[0].configPath).toBe(localPath());
+    });
+
+    it('does not move a row whose file is outside the project (wrap shadow)', async () => {
+      const shadowSettings = join(tempDir, 'shadow', '.claude', 'settings.json');
+      require('fs').mkdirSync(join(tempDir, 'shadow', '.claude'), { recursive: true });
+      const content = JSON.stringify({ hooks: { SessionStart: [{ hooks: [SHARED_ENTRY] }] } });
+      writeFileSync(shadowSettings, content);
+      seedOldRow(shadowSettings);
+
+      const result = await install();
+      expect(result.installed).toBe(1);
+      expect(readFileSync(shadowSettings, 'utf-8')).toBe(content);
+    });
+
+    it('keeps the old entry and row when the new hook cannot be installed', async () => {
+      seedShared();
+      const failingFetch = {
+        fetch: async () => new Response('nope', { status: 500 }),
+        hasAuth: () => false,
+      } as unknown as AuthenticatedFetch;
+      const result = await install(
+        [{ id: 'a', on: 'sessionStart', type: 'command', source: { type: 'remote', url: 'https://8.8.8.8/hook.sh' } }],
+        failingFetch,
+      );
+      expect(result.installed).toBe(0);
+      expect(JSON.parse(readFileSync(sharedPath(), 'utf-8')).hooks.SessionStart[0].hooks).toEqual([SHARED_ENTRY]);
+      expect(db.getManagedHooks(projectId)[0].configPath).toBe(sharedPath());
+      expect(existsSync(localPath())).toBe(false);
+    });
+
+    it('rolls back and retries later when the old file cannot be edited', async () => {
+      seedShared('{ not json');
+      const first = await install();
+      expect(first.installed).toBe(0);
+      expect(first.warnings.some((w) => /could not move it out of \.claude\/settings\.json/.test(w))).toBe(true);
+      // The new copy is taken back out and the row still tracks the old file.
+      expect(existsSync(localPath())).toBe(false);
+      expect(db.getManagedHooks(projectId)[0].configPath).toBe(sharedPath());
+
+      // Once the file is fixed, the next install finishes the move.
+      writeFileSync(sharedPath(), JSON.stringify({ hooks: { SessionStart: [{ hooks: [SHARED_ENTRY] }] } }));
+      const second = await install();
+      expect(second.warnings).toEqual([]);
+      expect(JSON.parse(readFileSync(sharedPath(), 'utf-8'))).toEqual({});
+      expect(db.getManagedHooks(projectId)[0].configPath).toBe(localPath());
+    });
+
+    it('refuses to follow a symlinked old file out of the project', async () => {
+      const outside = join(tempDir, 'outside.json');
+      const content = JSON.stringify({ hooks: { SessionStart: [{ hooks: [SHARED_ENTRY] }] } });
+      writeFileSync(outside, content);
+      require('fs').mkdirSync(join(projectPath, '.claude'), { recursive: true });
+      try {
+        require('fs').symlinkSync(outside, sharedPath(), 'file');
+      } catch {
+        return; // no symlink privilege (Windows without developer mode)
+      }
+      seedOldRow(sharedPath());
+
+      const result = await install();
+      expect(result.warnings.some((w) => /symlink/.test(w))).toBe(true);
+      expect(readFileSync(outside, 'utf-8')).toBe(content);
+      expect(db.getManagedHooks(projectId)[0].configPath).toBe(sharedPath());
+    });
   });
 
   it('onlyDesiredProviders leaves other providers managed hooks untouched (wrap)', async () => {
@@ -794,7 +1011,7 @@ describe('hooks-installer — pruneOrphanHooks / cleanHooks', () => {
       authFetch: makeAuthFetch(),
       getRepoSnapshot: stubGetRepoSnapshot,
     });
-    const realSettings = join(projectPath, '.claude', 'settings.json');
+    const realSettings = join(projectPath, '.claude', 'settings.local.json');
     const before = readFileSync(realSettings, 'utf-8');
 
     const shadow = join(tempDir, 'shadow-workspace');

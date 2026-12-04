@@ -11,7 +11,10 @@ import { isSafeHookId } from '../../../shared/hooks-validate';
 import { taskLog } from '../../ui';
 import { RemoteUrlPolicyError } from '../../../shared/safe-remote-url';
 import { HookBodyIntegrityError, resolveHookBody, type ResolvedHookBody } from './resolve-body';
-import { applyHookEntryToConfig, buildHookEntry } from './config-apply';
+import { applyHookEntryToConfig, buildHookEntry, removeManagedHookEntry } from './config-apply';
+import { isPathInside } from '../../../shared/paths';
+import { assertCapaOwnedInstallPath } from '../../../shared/install-path-guard';
+import type { ManagedHookRow } from '../../../db/managed-hooks';
 import { scopeHookForProvider, pickMapping, resolveProviderEventName } from './provider-map';
 
 // ---------------------------------------------------------------------------
@@ -120,6 +123,14 @@ export async function installHooks(opts: InstallHooksOptions): Promise<InstallHo
     }
   }
 
+  // Rows from earlier installs, to spot a hook whose provider file changed.
+  const previousRows = new Map<string, ManagedHookRow>();
+  if (trackManaged) {
+    for (const row of db.getManagedHooks(projectId)) {
+      previousRows.set(`${row.providerId}:${row.hookId}`, row);
+    }
+  }
+
   // Step 3: per-provider installation.
   for (const providerId of providers) {
     const provider = getProvider(providerId);
@@ -175,6 +186,21 @@ export async function installHooks(opts: InstallHooksOptions): Promise<InstallHo
           const scriptPath = body.needsMaterialisation
             ? hookScriptPaths.get(hook.id) ?? null
             : null;
+          const previous = previousRows.get(`${providerId}:${hook.id}`);
+          if (previous && hookFileMoved(previous, configPath, projectPath)) {
+            const moveError = moveOutOfOldFile(projectPath, previous, {
+              ...previous,
+              configPath,
+              locator: JSON.stringify(locator),
+            });
+            if (moveError) {
+              const rel = relativePath(projectPath, previous.configPath).split(pathSep).join('/');
+              warnings.push(
+                `Hook "${hook.id}" → ${provider.displayName}: could not move it out of ${rel}, left it there — ${moveError}`,
+              );
+              continue;
+            }
+          }
           db.upsertManagedHook({
             projectId,
             providerId,
@@ -205,6 +231,35 @@ export async function installHooks(opts: InstallHooksOptions): Promise<InstallHo
 // ---------------------------------------------------------------------------
 // Internals
 // ---------------------------------------------------------------------------
+
+/**
+ * True when `row` points at another file inside `projectPath`: the
+ * provider's hook file changed (Claude settings.json to settings.local.json,
+ * #380). Rows outside the project belong to a wrap shadow or the real
+ * project and are never touched from here.
+ */
+function hookFileMoved(row: ManagedHookRow, configPath: string, projectPath: string): boolean {
+  return resolvePath(row.configPath) !== resolvePath(configPath)
+    && isPathInside(row.configPath, projectPath);
+}
+
+/**
+ * The new entry is already written. Remove the old one; if that fails, take
+ * the new one back out so the row still matches the disk and the next
+ * install retries the move. Returns the error message, or null on success.
+ */
+function moveOutOfOldFile(projectPath: string, oldRow: ManagedHookRow, newRow: ManagedHookRow): string | null {
+  try {
+    // The old path isn't the provider's current one, so the install-path
+    // check never saw it: refuse to follow a symlink out of the project.
+    assertCapaOwnedInstallPath(projectPath, oldRow.configPath);
+    removeManagedHookEntry(projectPath, oldRow, { preserveScript: true });
+    return null;
+  } catch (err: unknown) {
+    removeManagedHookEntry(projectPath, newRow, { preserveScript: true });
+    return err instanceof Error ? err.message : String(err);
+  }
+}
 
 /**
  * Turn the absolute path of a `local` hook script into the reference written
