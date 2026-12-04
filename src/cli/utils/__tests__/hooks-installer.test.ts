@@ -841,46 +841,105 @@ describe('hooks-installer — pruneOrphanHooks / cleanHooks', () => {
     expect(readFileSync(localPath, 'utf-8')).toBe(localBefore);
   });
 
-  it('never deletes the old shared file when a move empties it', async () => {
-    const sharedPath = join(projectPath, '.claude', 'settings.json');
-    require('fs').mkdirSync(join(projectPath, '.claude'), { recursive: true });
-    writeFileSync(sharedPath, JSON.stringify({
-      hooks: { SessionStart: [{ hooks: [{ name: 'capa:a', type: 'command', command: 'x' }] }] },
-    }));
-    db.upsertManagedHook({
-      projectId,
-      providerId: 'claude-code',
-      hookId: 'a',
-      configPath: sharedPath,
-      locator: JSON.stringify(['SessionStart', 0, 'hooks', 0]),
-      scriptPath: null,
+  describe('moving out of .claude/settings.json', () => {
+    const SHARED_ENTRY = { name: 'capa:a', type: 'command', command: 'old' };
+    const sharedPath = () => join(projectPath, '.claude', 'settings.json');
+    const localPath = () => join(projectPath, '.claude', 'settings.local.json');
+    const seedOldRow = (configPath: string) =>
+      db.upsertManagedHook({
+        projectId,
+        providerId: 'claude-code',
+        hookId: 'a',
+        configPath,
+        locator: JSON.stringify(['SessionStart', 0, 'hooks', 0]),
+        scriptPath: null,
+      });
+    const seedShared = (raw?: string) => {
+      require('fs').mkdirSync(join(projectPath, '.claude'), { recursive: true });
+      writeFileSync(sharedPath(), raw ?? JSON.stringify({ hooks: { SessionStart: [{ hooks: [SHARED_ENTRY] }] } }));
+      seedOldRow(sharedPath());
+    };
+    const install = (hooks: Hook[] = [{ id: 'a', on: 'sessionStart', command: 'new' }], fetchBody?: AuthenticatedFetch) =>
+      installHooks({
+        projectPath,
+        projectId,
+        capabilitiesFilePath: join(projectPath, 'capabilities.yaml'),
+        hooks,
+        providers: ['claude-code'],
+        db,
+        authFetch: fetchBody ?? makeAuthFetch(),
+        getRepoSnapshot: stubGetRepoSnapshot,
+      });
+
+    it('never deletes the old shared file when a move empties it', async () => {
+      seedShared();
+      await install();
+      expect(JSON.parse(readFileSync(sharedPath(), 'utf-8'))).toEqual({});
+      expect(db.getManagedHooks(projectId)[0].configPath).toBe(localPath());
     });
 
-    pruneOrphanHooks(projectPath, projectId, [{ id: 'a', on: 'sessionStart', command: 'x' }], ['claude-code'], db);
-    expect(existsSync(sharedPath)).toBe(true);
-    expect(JSON.parse(readFileSync(sharedPath, 'utf-8'))).toEqual({});
-  });
+    it('does not move a row whose file is outside the project (wrap shadow)', async () => {
+      const shadowSettings = join(tempDir, 'shadow', '.claude', 'settings.json');
+      require('fs').mkdirSync(join(tempDir, 'shadow', '.claude'), { recursive: true });
+      const content = JSON.stringify({ hooks: { SessionStart: [{ hooks: [SHARED_ENTRY] }] } });
+      writeFileSync(shadowSettings, content);
+      seedOldRow(shadowSettings);
 
-  it('does not move a row whose file is outside the project (wrap shadow)', async () => {
-    const shadowSettings = join(tempDir, 'shadow', '.claude', 'settings.json');
-    require('fs').mkdirSync(join(tempDir, 'shadow', '.claude'), { recursive: true });
-    const content = JSON.stringify({
-      hooks: { SessionStart: [{ hooks: [{ name: 'capa:a', type: 'command', command: 'x' }] }] },
-    });
-    writeFileSync(shadowSettings, content);
-    db.upsertManagedHook({
-      projectId,
-      providerId: 'claude-code',
-      hookId: 'a',
-      configPath: shadowSettings,
-      locator: JSON.stringify(['SessionStart', 0, 'hooks', 0]),
-      scriptPath: null,
+      const result = await install();
+      expect(result.installed).toBe(1);
+      expect(readFileSync(shadowSettings, 'utf-8')).toBe(content);
     });
 
-    const result = pruneOrphanHooks(projectPath, projectId, [{ id: 'a', on: 'sessionStart', command: 'x' }], ['claude-code'], db);
-    expect(result.removed).toBe(0);
-    expect(db.getManagedHooks(projectId)[0].configPath).toBe(shadowSettings);
-    expect(readFileSync(shadowSettings, 'utf-8')).toBe(content);
+    it('keeps the old entry and row when the new hook cannot be installed', async () => {
+      seedShared();
+      const failingFetch = {
+        fetch: async () => new Response('nope', { status: 500 }),
+        hasAuth: () => false,
+      } as unknown as AuthenticatedFetch;
+      const result = await install(
+        [{ id: 'a', on: 'sessionStart', type: 'command', source: { type: 'remote', url: 'https://8.8.8.8/hook.sh' } }],
+        failingFetch,
+      );
+      expect(result.installed).toBe(0);
+      expect(JSON.parse(readFileSync(sharedPath(), 'utf-8')).hooks.SessionStart[0].hooks).toEqual([SHARED_ENTRY]);
+      expect(db.getManagedHooks(projectId)[0].configPath).toBe(sharedPath());
+      expect(existsSync(localPath())).toBe(false);
+    });
+
+    it('rolls back and retries later when the old file cannot be edited', async () => {
+      seedShared('{ not json');
+      const first = await install();
+      expect(first.installed).toBe(0);
+      expect(first.warnings.some((w) => /could not move it out of \.claude\/settings\.json/.test(w))).toBe(true);
+      // The new copy is taken back out and the row still tracks the old file.
+      expect(existsSync(localPath())).toBe(false);
+      expect(db.getManagedHooks(projectId)[0].configPath).toBe(sharedPath());
+
+      // Once the file is fixed, the next install finishes the move.
+      writeFileSync(sharedPath(), JSON.stringify({ hooks: { SessionStart: [{ hooks: [SHARED_ENTRY] }] } }));
+      const second = await install();
+      expect(second.warnings).toEqual([]);
+      expect(JSON.parse(readFileSync(sharedPath(), 'utf-8'))).toEqual({});
+      expect(db.getManagedHooks(projectId)[0].configPath).toBe(localPath());
+    });
+
+    it('refuses to follow a symlinked old file out of the project', async () => {
+      const outside = join(tempDir, 'outside.json');
+      const content = JSON.stringify({ hooks: { SessionStart: [{ hooks: [SHARED_ENTRY] }] } });
+      writeFileSync(outside, content);
+      require('fs').mkdirSync(join(projectPath, '.claude'), { recursive: true });
+      try {
+        require('fs').symlinkSync(outside, sharedPath(), 'file');
+      } catch {
+        return; // no symlink privilege (Windows without developer mode)
+      }
+      seedOldRow(sharedPath());
+
+      const result = await install();
+      expect(result.warnings.some((w) => /symlink/.test(w))).toBe(true);
+      expect(readFileSync(outside, 'utf-8')).toBe(content);
+      expect(db.getManagedHooks(projectId)[0].configPath).toBe(sharedPath());
+    });
   });
 
   it('onlyDesiredProviders leaves other providers managed hooks untouched (wrap)', async () => {

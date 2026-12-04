@@ -1,11 +1,9 @@
 import type { CapaDatabase } from '../../../db/database';
 import type { Hook } from '../../../types/hooks';
-import { resolve } from 'path';
 import { isPathInside } from '../../../shared/paths';
 import { getProvider } from '../../../shared/providers';
 import { pickMapping, scopeHookForProvider } from './provider-map';
-import { buildHookEntry, getHookConfigPath, removeManagedHookEntry } from './config-apply';
-import type { ManagedHookRow } from '../../../db/managed-hooks';
+import { buildHookEntry, removeManagedHookEntry } from './config-apply';
 
 export interface PruneOrphanHooksResult {
   removed: number;
@@ -60,20 +58,10 @@ export function pruneOrphanHooks(
   const existing = db.getManagedHooks(projectId);
   const toRemove: typeof existing = [];
   const toKeep: typeof existing = [];
-  const moved = new Set<(typeof existing)[number]>();
   for (const row of existing) {
     const desired = desiredByProvider.get(row.providerId);
     if (desired && desired.has(row.hookId)) {
-      // The provider's hook file changed (e.g. Claude settings.json to
-      // settings.local.json): drop the old entry so install rewrites it in
-      // the new file. Only for paths in this project, so a real-project
-      // install never touches a wrap shadow's row and vice versa.
-      if (hookFileMoved(row, projectPath)) {
-        moved.add(row);
-        toRemove.push(row);
-      } else {
-        toKeep.push(row);
-      }
+      toKeep.push(row);
       continue;
     }
     // Wrap / scoped installs: other providers' rows are still desired on the
@@ -99,10 +87,9 @@ export function pruneOrphanHooks(
 
   for (const row of toRemove) {
     try {
-      // A moved hook is reinstalled right after prune with the same script.
-      const preserveScript = moved.has(row) || !!(row.scriptPath && retainedScripts.has(row.scriptPath));
+      const preserveScript = !!(row.scriptPath && retainedScripts.has(row.scriptPath));
       removeManagedHookEntry(projectPath, row, { preserveScript });
-      if (!moved.has(row)) removed++;
+      removed++;
       db.removeManagedHook(row.projectId, row.providerId, row.hookId);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -110,17 +97,6 @@ export function pruneOrphanHooks(
     }
   }
   return { removed, warnings };
-}
-
-/**
- * True when `row` points at a file in `projectPath` that is no longer the
- * provider's hook file.
- */
-function hookFileMoved(row: ManagedHookRow, projectPath: string): boolean {
-  const integration = getProvider(row.providerId)?.hooks;
-  if (!integration || integration.storage.kind === 'directory') return false;
-  if (!isPathInside(row.configPath, projectPath)) return false;
-  return resolve(row.configPath) !== resolve(getHookConfigPath(integration, projectPath));
 }
 
 /**
