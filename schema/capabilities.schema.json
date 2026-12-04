@@ -510,7 +510,8 @@
                           "fromEnv": "MCP_BEARER_TOKEN"
                         }
                       }
-                    ]
+                    ],
+                    "docs": "/concepts/credentials/"
                   },
                   "tlsSkipVerify": {
                     "anyOf": [
@@ -641,7 +642,8 @@
                           "fromEnv": "GITHUB_TOKEN"
                         }
                       }
-                    ]
+                    ],
+                    "docs": "/concepts/credentials/"
                   },
                   "cwd": {
                     "anyOf": [

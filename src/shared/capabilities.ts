@@ -157,6 +157,7 @@ const mcpServerDefSchema = z
 			description:
 				"HTTP headers sent to a remote server. Each value is a string (`${VarName}` placeholders allowed) or a secret source. capa skips OAuth2 discovery when an `Authorization` header is set.",
 			examples: [{ Authorization: { fromEnv: "MCP_BEARER_TOKEN" } }],
+			docs: "/concepts/credentials/",
 		}),
 		tlsSkipVerify: z.boolean().optional().meta({
 			description:
@@ -175,6 +176,7 @@ const mcpServerDefSchema = z
 			description:
 				"Environment variables for a local server. Each value is a string (`${VarName}` placeholders allowed) or a secret source.",
 			examples: [{ BRAVE_API_KEY: "${BraveApiKey}", GITHUB_TOKEN: { fromEnv: "GITHUB_TOKEN" } }],
+			docs: "/concepts/credentials/",
 		}),
 		cwd: z.string().optional().meta({
 			description: "Working directory for a local server. Defaults to the project root.",
