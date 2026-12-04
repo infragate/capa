@@ -65,7 +65,10 @@ export function coalescePluginHook(
   );
   if (!existing) return false;
 
+  // An unscoped hook of this plugin comes from the old fan-out behavior:
+  // scope it to the harness declaring it now, then union as usual.
   if (!existing.providers || existing.providers.length === 0) {
+    existing.providers = [targetProvider];
     if ((existing.matcher ?? '') !== (candidate.matcher ?? '')) {
       delete existing.matcher;
     }

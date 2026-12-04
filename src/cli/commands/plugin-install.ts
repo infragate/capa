@@ -945,6 +945,7 @@ export async function resolvePlugins(
     }
 
     let hookIndex = 0;
+    let absorbedHooks = 0;
     for (const hookEntry of manifest.hookEntries ?? []) {
       const targetProvider = hookEntry.targetProvider ?? capaProviderId;
       const indexHint = hookEntry.idHint || hookIndex;
@@ -974,19 +975,19 @@ export async function resolvePlugins(
           `Plugin hook from "${manifest.name}" sets its plugin root variable with sh syntax; it needs Git Bash, which was not found. Without it ${getProvider(targetProvider)?.displayName ?? targetProvider} may run hooks in PowerShell and this hook will fail.`,
         );
       }
-      const leftover = [command, ...(args ?? []), hookEntry.prompt]
-        .join(' ')
-        .match(/\$\{[A-Z0-9_]*PLUGIN_ROOT\}/);
-      if (leftover) {
-        warnings.push(
-          `Plugin hook "${hookEntry.idHint}" from "${manifest.name}" uses ${leftover[0]}, which capa does not know; it is left as written.`,
-        );
-      }
       const prompt = hookEntry.prompt
         ? resolvePluginRootInString(hookEntry.prompt, pluginStablePath, {
             shellQuote: true,
           })
         : undefined;
+      const leftover = [command, ...(args ?? []), prompt]
+        .join(' ')
+        .match(/\$\{[A-Z0-9_]*PLUGIN_ROOT\}/);
+      if (leftover) {
+        warnings.push(
+          `Plugin hook "${indexHint}" from "${manifest.name}" uses ${leftover[0]}, which capa does not know; it is left as written.`,
+        );
+      }
 
       // Sibling Claude/Cursor manifests often declare the same hook twice.
       // When rewritten bodies match, coalesce into one cross-provider entry.
@@ -1005,6 +1006,7 @@ export async function resolvePlugins(
         sourcePlugin,
       };
       if (coalescePluginHook(mergedHooks, pluginInstallId, candidate, targetProvider)) {
+        absorbedHooks++;
         continue;
       }
 
@@ -1079,6 +1081,7 @@ export async function resolvePlugins(
       pluginServerIds.length === 0 &&
       pluginSubagentIds.length === 0 &&
       pluginHookIds.length === 0 &&
+      absorbedHooks === 0 &&
       pluginRuleIds.length === 0
     ) {
       warnings.push(`Plugin "${manifest.name}" has nothing capa can install.`);
