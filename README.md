@@ -256,4 +256,6 @@ Guides, the full schema reference, and the registry catalog:
 
 **[https://capa.sh](https://capa.sh/getting-started/introduction/)**
 
+Every option in the capabilities file, for the latest release: **[Configuration reference](https://capa.sh/reference/configuration/)** (generated into [`schema/configuration.md`](./schema/configuration.md)).
+
 Maintainer-oriented internals (install pipeline, provider matrix, lockfile semantics) live in [`docs/`](./docs/README.md).
