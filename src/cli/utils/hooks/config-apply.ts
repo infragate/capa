@@ -1,4 +1,5 @@
 import { existsSync, unlinkSync } from 'fs';
+import { resolve } from 'path';
 import {
   buildHookEntry,
   getHookConfigPath,
@@ -141,7 +142,16 @@ export function removeManagedHookEntry(
         delete (config as Record<string, unknown>)[rootKey];
       }
     }
-    writeJsonFile(configPath, config);
+    // A per-clone file that only held capa's entries is capa's to delete.
+    // Checked against the current path so moving out of an old shared file
+    // (settings.json) never deletes that file.
+    const isLocalFile = integration.storage.local === true
+      && resolve(configPath) === resolve(getHookConfigPath(integration, projectPath));
+    if (isLocalFile && Object.keys(config).length === 0) {
+      unlinkSync(configPath);
+    } else {
+      writeJsonFile(configPath, config);
+    }
   }
 
   if (!preserveScript && row.scriptPath && existsSync(row.scriptPath)) {

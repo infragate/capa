@@ -127,6 +127,7 @@ hooks: []
 		await applyProjectCapabilitiesOnly(deps, projectId, caps);
 
 		expect(existsSync(join(dir, ".claude", "settings.json"))).toBe(false);
+		expect(existsSync(join(dir, ".claude", "settings.local.json"))).toBe(false);
 		expect(readFileSync(join(dir, "AGENTS.md"), "utf-8")).toBe(
 			"# User-owned instructions\nDo not overwrite.\n",
 		);

@@ -122,7 +122,7 @@ describe('Provider registry', () => {
       expect(p?.hooks?.shape).toBe('claude');
       expect(p?.hooks?.storage.kind).toBe('inline-config');
       if (p?.hooks?.storage.kind === 'inline-config') {
-        expect(p.hooks.storage.configPath).toBe('.claude/settings.json');
+        expect(p.hooks.storage.configPath).toBe('.claude/settings.local.json');
         expect(p.hooks.storage.format).toBe('json');
       }
       expect(p?.hooks?.eventMap.beforeShell).toEqual({ event: 'PreToolUse', matcherPrefix: 'Bash' });

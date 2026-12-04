@@ -167,6 +167,10 @@ export type ProviderEventMapping =
  *                        `hooks`, Codex `.codex/config.toml` → `hooks`).
  *   - `directory`      : one JSON file per hook in a directory.
  *
+ * `local: true` marks a per-clone file that is not meant to be committed
+ * (Claude `.claude/settings.local.json`). capa deletes it when removing its
+ * own entries leaves it empty.
+ *
  * `envelope: 'cursor-v1'` triggers the `{ version: 1, hooks: { ... } }`
  * wrapper Cursor expects. Without it the file is the bare hooks map.
  */
@@ -176,12 +180,14 @@ export type HooksStorage =
       configPath: string;
       format: 'json';
       envelope?: 'cursor-v1';
+      local?: boolean;
     }
   | {
       kind: 'inline-config';
       configPath: string;
       format: 'json' | 'toml';
       hooksKey: string;
+      local?: boolean;
     }
   | { kind: 'directory'; dir: string; extension: '.json' };
 
