@@ -47,6 +47,8 @@ export function parseRuleEntries(
 
 		const globs = asStringArray(fm.globs ?? fm.appliesTo ?? fm.paths);
 		const appliesTo = globs.length > 0 ? globs : undefined;
+		// Windsurf `trigger: always_on`, Kiro `inclusion: always`.
+		const alwaysOn = fm.trigger === "always_on" || fm.inclusion === "always";
 
 		entries.push({
 			id,
@@ -54,7 +56,7 @@ export function parseRuleEntries(
 			content: body,
 			description: asOptionalString(fm.description),
 			appliesTo,
-			alwaysApply: asOptionalBoolean(fm.alwaysApply ?? fm.always_apply),
+			alwaysApply: alwaysOn || asOptionalBoolean(fm.alwaysApply ?? fm.always_apply),
 		});
 	}
 

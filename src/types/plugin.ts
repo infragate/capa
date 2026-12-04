@@ -195,6 +195,12 @@ export interface UnifiedRuleEntry {
   description?: string;
   appliesTo?: string[];
   alwaysApply?: boolean;
+  /**
+   * Native rule for these harnesses only (capa provider ids): found in their
+   * own rules dir (`.cursor/rules`, `.windsurf/rules`, ...) or declared by
+   * their variant manifest. Unset for generic rules (`rules/`).
+   */
+  providers?: string[];
 }
 
 /**

@@ -302,6 +302,16 @@ from **every** variant, each tagged with its harness:
 - Claude Code UI `modules` in a hooks file are reported as the skipped
   artifact `ui-modules (Claude Code only)`.
 
+Rules follow the same idea. A harness's **native** rules are the files in
+its own `rules.dir` inside the plugin (`.cursor/rules`, `.windsurf/rules`,
+`.kiro/steering`, `.qoder/rules`, `.agents/rules`, `.claude/rules`) and
+whatever a non-winning variant manifest's `rules` key points at. They
+install for that harness only. **Generic** rules (`rules/` or the winning
+manifest's `rules` key) install for every active harness that brought none
+of its own. A rule id shipped in several dirs gets the harness as a suffix
+(`ponytail-windsurf`). Context files in the plugin repo (`AGENTS.md`,
+`CLAUDE.md`, `GEMINI.md`) are never read as rules.
+
 ### Plugin format support
 
 Four manifest schemas are wired up today: Claude (`.claude-plugin/`),
