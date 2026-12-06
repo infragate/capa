@@ -241,7 +241,7 @@ Plugin name from its manifest.
 
 ### `skills[].sourcePlugin.provider`
 
-- Type: `"cursor" | "claude" | "agent-plugins"`
+- Type: `"cursor" | "claude" | "codex" | "agent-plugins"`
 - Required: yes
 
 Manifest format the plugin was read from.
@@ -481,7 +481,7 @@ Plugin name from its manifest.
 
 ### `servers[].sourcePlugin.provider`
 
-- Type: `"cursor" | "claude" | "agent-plugins"`
+- Type: `"cursor" | "claude" | "codex" | "agent-plugins"`
 - Required: yes
 
 Manifest format the plugin was read from.
@@ -559,7 +559,7 @@ Plugin name from its manifest.
 
 ### `tools[].sourcePlugin.provider`
 
-- Type: `"cursor" | "claude" | "agent-plugins"`
+- Type: `"cursor" | "claude" | "codex" | "agent-plugins"`
 - Required: yes
 
 Manifest format the plugin was read from.
