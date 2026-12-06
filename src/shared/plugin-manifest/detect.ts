@@ -5,6 +5,7 @@ import type {
 	NormalizedPluginMCPServerDef,
 	PluginProvider,
 	UnifiedPluginManifest,
+	UnifiedRuleEntry,
 } from "../../types/plugin";
 import {
 	getAllProviders,
@@ -21,7 +22,7 @@ import { discoverDefaultCommands } from "./commands-parser";
 import { parseCursorManifest } from "./cursor-parser";
 import { discoverDefaultHooks, parseHooksField } from "./hooks-parser";
 import { normalizeMcpServerEntry } from "./mcp-parser";
-import { discoverDefaultRules } from "./rules-parser";
+import { discoverDefaultRules, parseRuleEntries } from "./rules-parser";
 import {
 	detectSkippedArtifacts,
 	UI_MODULES_ARTIFACT,
@@ -162,7 +163,7 @@ export function detectAndParseManifest(
 				manifest = parseAgentPluginsManifest(repoRoot, data);
 			}
 			if (manifest) {
-				return mergeVariantHooks(repoRoot, manifest, path);
+				return mergeVariants(repoRoot, manifest, path);
 			}
 		} catch {
 			// skip invalid manifest
@@ -229,18 +230,37 @@ export function detectAndParseManifest(
 }
 
 /**
- * Absorb hooks from every other harness variant the plugin ships. Each
- * variant's hooks are tagged with its harness and stay there: a variant that
- * says `hooks: {}` (Superpowers on Codex) gets none, and a harness without a
- * variant gets none. Only hooks a variant manifest declares (or its default
- * `hooks/hooks.json`) are read, never project files like `.codex/hooks.json`.
+ * Absorb what every other harness variant the plugin ships says for its own
+ * harness: hooks from each variant manifest, and native rules from each
+ * provider's rules dir (`.cursor/rules`, `.windsurf/rules`, ...) or a variant
+ * manifest's `rules` key.
+ *
+ * Hooks stay on their harness: a variant that says `hooks: {}` (Superpowers on
+ * Codex) gets none, and a harness without a variant gets none. Only hooks a
+ * variant manifest declares (or its default `hooks/hooks.json`) are read,
+ * never project files like `.codex/hooks.json`. Rules dirs are read because
+ * rules are inert text; hook and settings files in them never are.
  */
-function mergeVariantHooks(
+function mergeVariants(
 	repoRoot: string,
 	primary: UnifiedPluginManifest,
 	primaryPath: string,
 ): UnifiedPluginManifest {
 	const hookEntries = [...(primary.hookEntries ?? [])];
+	const ruleEntries = [...(primary.ruleEntries ?? [])];
+	const addRules = (found: UnifiedRuleEntry[], providers: string[]) => {
+		for (const r of found) {
+			// Generic rules already cover this file (e.g. a Cursor winner's
+			// `rules: ./.cursor/rules`).
+			if (ruleEntries.some((e) => e.relativePath === r.relativePath)) continue;
+			// Ponytail ships the same `ponytail` rule once per harness dir.
+			const taken = (id: string) => ruleEntries.some((e) => e.id === id);
+			let id = taken(r.id) ? `${r.id}-${providers[0]}` : r.id;
+			for (let n = 2; taken(id); n++) id = `${r.id}-${providers[0]}-${n}`;
+			ruleEntries.push({ ...r, id, providers });
+		}
+	};
+
 	let uiModules = false;
 	for (const provider of getAllProviders()) {
 		for (const rel of provider.pluginManifestPaths ?? []) {
@@ -249,7 +269,8 @@ function mergeVariantHooks(
 			if (!existsSync(abs)) continue;
 			try {
 				const data = JSON.parse(readFileSync(abs, "utf-8"));
-				const hooks = parseHooksField(repoRoot, isPlainObject(data) ? data : {});
+				const record = isPlainObject(data) ? data : {};
+				const hooks = parseHooksField(repoRoot, record);
 				uiModules ||= hooks.uiModules;
 				for (const h of hooks.entries) {
 					const tagged = { ...h, targetProvider: provider.id };
@@ -262,10 +283,31 @@ function mergeVariantHooks(
 					);
 					if (!dup) hookEntries.push(tagged);
 				}
+				if (record.rules !== undefined) {
+					addRules(parseRuleEntries(repoRoot, { rules: record.rules }), [provider.id]);
+				}
 			} catch {
 				// variant manifest unreadable: keep the others
 			}
 		}
+	}
+
+	// Providers sharing a rules dir (`.agents/rules`) share one native copy.
+	// Only the harness's own rule extension counts (Copilot: `.instructions.md`);
+	// Cursor also reads plain `.md`.
+	const byDir = new Map<string, { providers: string[]; exts: Set<string> }>();
+	for (const p of getAllProviders()) {
+		if (!p.rules?.dir) continue;
+		const dir = p.rules.dir.replace(/\\/g, "/");
+		const group = byDir.get(dir) ?? { providers: [], exts: new Set<string>() };
+		group.providers.push(p.id);
+		group.exts.add(p.rules.extension);
+		if (p.rules.extension === ".mdc") group.exts.add(".md");
+		byDir.set(dir, group);
+	}
+	for (const [dir, { providers, exts }] of byDir) {
+		if (!existsSync(join(repoRoot, dir))) continue;
+		addRules(parseRuleEntries(repoRoot, { rules: dir }, [...exts]), providers);
 	}
 
 	const skipped = primary.skippedArtifacts ?? [];
@@ -275,6 +317,7 @@ function mergeVariantHooks(
 			: skipped;
 	if (
 		hookEntries.length === (primary.hookEntries ?? []).length &&
+		ruleEntries.length === (primary.ruleEntries ?? []).length &&
 		skippedArtifacts === skipped
 	) {
 		return primary;
@@ -282,6 +325,7 @@ function mergeVariantHooks(
 	return {
 		...primary,
 		hookEntries,
+		ruleEntries,
 		...(skippedArtifacts.length > 0 ? { skippedArtifacts } : {}),
 	};
 }

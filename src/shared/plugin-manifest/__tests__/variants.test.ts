@@ -140,6 +140,75 @@ describe("harness plugin variants (#381)", () => {
 		expect(m.skippedArtifacts).toEqual([UI_MODULES_ARTIFACT]);
 	});
 
+	it("ponytail-like: one native rule per harness rules dir, context files never read", () => {
+		write(".claude-plugin/plugin.json", { name: "pony" });
+		write(".cursor/rules/ponytail.mdc", "---\ndescription: lazy\nalwaysApply: true\n---\nBe lazy.\n");
+		write(".windsurf/rules/ponytail.md", "---\ntrigger: always_on\n---\nBe lazy.\n");
+		write(".kiro/steering/ponytail.md", "---\ninclusion: always\n---\nBe lazy.\n");
+		write("AGENTS.md", "# contributors\n");
+		write("CLAUDE.md", "# contributors\n");
+
+		const { m } = byHarness(["claude-code", "cursor", "windsurf"]);
+		const rules = (m.ruleEntries ?? []).map((r) => ({
+			id: r.id,
+			providers: r.providers,
+			alwaysApply: r.alwaysApply,
+		}));
+		expect(rules).toEqual([
+			{ id: "ponytail", providers: ["cursor"], alwaysApply: true },
+			{ id: "ponytail-kiro-cli", providers: ["kiro-cli"], alwaysApply: true },
+			{ id: "ponytail-windsurf", providers: ["windsurf"], alwaysApply: true },
+		]);
+	});
+
+	it("generic rules/ stay generic; a native dir only adds its own harness", () => {
+		write(".claude-plugin/plugin.json", { name: "mixed" });
+		write("rules/style.md", "Use tabs.\n");
+		write(".cursor/rules/style.mdc", "---\nalwaysApply: true\n---\nUse tabs.\n");
+
+		const { m } = byHarness(["claude-code", "cursor"]);
+		expect((m.ruleEntries ?? []).map((r) => [r.id, r.providers])).toEqual([
+			["style", undefined],
+			["style-cursor", ["cursor"]],
+		]);
+	});
+
+	it("reads a native dir with that harness's own rule extension", () => {
+		write(".claude-plugin/plugin.json", { name: "cp" });
+		write(".github/instructions/review.instructions.md", "Review well.\n");
+		write(".github/instructions/notes.md", "Not a Copilot rule.\n");
+
+		const { m } = byHarness(["github-copilot"]);
+		expect((m.ruleEntries ?? []).map((r) => [r.id, r.providers])).toEqual([
+			["review", ["github-copilot"]],
+		]);
+	});
+
+	it("never gives a native rule an id another rule already has", () => {
+		write(".claude-plugin/plugin.json", { name: "ids" });
+		write("rules/style.md", "Use tabs.\n");
+		write("rules/style-cursor.md", "Cursor style.\n");
+		write(".cursor/rules/style.mdc", "Use tabs.\n");
+
+		const { m } = byHarness(["claude-code", "cursor"]);
+		expect((m.ruleEntries ?? []).map((r) => r.id).sort()).toEqual([
+			"style",
+			"style-cursor",
+			"style-cursor-2",
+		]);
+	});
+
+	it("a variant manifest's rules key is native to that harness", () => {
+		write(".claude-plugin/plugin.json", { name: "v" });
+		write(".cursor-plugin/plugin.json", { name: "v", rules: "./cursor-rules" });
+		write("cursor-rules/only-cursor.mdc", "Cursor only.\n");
+
+		const { m } = byHarness(["claude-code", "cursor"]);
+		expect((m.ruleEntries ?? []).map((r) => [r.id, r.providers])).toEqual([
+			["only-cursor", ["cursor"]],
+		]);
+	});
+
 	it("reads a Codex-only plugin", () => {
 		write(".codex-plugin/plugin.json", { name: "cx", hooks: "./hooks/hooks.json" });
 		write("hooks/hooks.json", {
