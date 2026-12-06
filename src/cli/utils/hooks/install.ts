@@ -11,7 +11,7 @@ import { isSafeHookId } from '../../../shared/hooks-validate';
 import { taskLog } from '../../ui';
 import { RemoteUrlPolicyError } from '../../../shared/safe-remote-url';
 import { HookBodyIntegrityError, resolveHookBody, type ResolvedHookBody } from './resolve-body';
-import { applyHookEntryToConfig, buildHookEntry, removeManagedHookEntry } from './config-apply';
+import { applyHookEntryToConfig, buildHookEntry, removeCopyFromPreviousFile, removeManagedHookEntry } from './config-apply';
 import { isPathInside } from '../../../shared/paths';
 import { assertCapaOwnedInstallPath } from '../../../shared/install-path-guard';
 import type { ManagedHookRow } from '../../../db/managed-hooks';
@@ -181,6 +181,15 @@ export async function installHooks(opts: InstallHooksOptions): Promise<InstallHo
           integration: provider.hooks,
           output: out,
         });
+
+        if (!trackManaged) {
+          try {
+            removeCopyFromPreviousFile(projectPath, provider.hooks, out);
+          } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            warnings.push(`Hook "${hook.id}" → ${provider.displayName}: could not remove the old copy, it may run twice — ${msg}`);
+          }
+        }
 
         if (trackManaged) {
           const scriptPath = body.needsMaterialisation

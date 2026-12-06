@@ -1,5 +1,5 @@
 import { existsSync, unlinkSync } from 'fs';
-import { resolve } from 'path';
+import { join, resolve } from 'path';
 import {
   buildHookEntry,
   getHookConfigPath,
@@ -10,6 +10,7 @@ import {
 import type { HooksIntegration } from '../../../types/providers';
 import { readTomlFile, writeTomlFile } from '../../../shared/toml-io';
 import { getProvider } from '../../../shared/providers';
+import { assertCapaOwnedInstallPath } from '../../../shared/install-path-guard';
 import type { ManagedHookRow } from '../../../db/managed-hooks';
 import type { Hook } from '../../../types/hooks';
 import { readJsonFile, writeJsonFile, ensureObject, readObject } from './json-io';
@@ -157,6 +158,53 @@ export function removeManagedHookEntry(
   if (!preserveScript && row.scriptPath && existsSync(row.scriptPath)) {
     try { unlinkSync(row.scriptPath); } catch {}
   }
+}
+
+/**
+ * Drop an exact copy of `output` (same event, matcher, name, type and
+ * command or prompt) from the storage's `previousConfigPath`. Passthrough
+ * installs keep no managed rows, so this is the only way an entry they wrote
+ * there before the file moved gets cleaned up. Anything else, including a
+ * user entry with the same name but a different command, is left alone.
+ * Returns true when the file changed.
+ */
+export function removeCopyFromPreviousFile(
+  projectPath: string,
+  integration: HooksIntegration,
+  output: ReturnType<typeof buildHookEntry>,
+): boolean {
+  const storage = integration.storage;
+  if (storage.kind !== 'inline-config' || storage.format !== 'json' || !storage.previousConfigPath) return false;
+  if (integration.shape !== 'claude' || !output.nameTag) return false;
+  const filePath = join(projectPath, storage.previousConfigPath);
+  if (!existsSync(filePath)) return false;
+  assertCapaOwnedInstallPath(projectPath, filePath);
+  const config = readJsonFile(filePath);
+  if (config === null) throw new Error(`${filePath} is not a valid JSON object`);
+  const root = readObject(config, storage.hooksKey);
+  const groups = root?.[output.eventName];
+  if (!root || !Array.isArray(groups)) return false;
+
+  const key = output.entry.type === 'prompt' ? 'prompt' : 'command';
+  const isCopy = (e: unknown) => {
+    const h = e as Record<string, unknown> | null;
+    return !!h && h.name === output.nameTag && h.type === output.entry.type && h[key] === output.entry[key];
+  };
+  let changed = false;
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const g = groups[i] as { matcher?: unknown; hooks?: unknown } | null;
+    if (!g || (g.matcher ?? '') !== output.matcher || !Array.isArray(g.hooks)) continue;
+    const kept = g.hooks.filter((e) => !isCopy(e));
+    if (kept.length === g.hooks.length) continue;
+    changed = true;
+    if (kept.length) g.hooks = kept;
+    else groups.splice(i, 1);
+  }
+  if (!changed) return false;
+  if (groups.length === 0) delete root[output.eventName];
+  if (Object.keys(root).length === 0) delete (config as Record<string, unknown>)[storage.hooksKey];
+  writeJsonFile(filePath, config);
+  return true;
 }
 
 // Re-export types/functions used by install.ts

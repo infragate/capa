@@ -49,6 +49,7 @@ export const claudeCode: ProviderIntegration = {
 			format: "json",
 			hooksKey: "hooks",
 			local: true,
+			previousConfigPath: ".claude/settings.json",
 		},
 		shape: "claude",
 		supportsNameTag: true,

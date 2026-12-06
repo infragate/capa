@@ -113,6 +113,52 @@ describe('hooks-installer (claude inline-config)', () => {
     expect(db.getManagedHooks(projectId)).toEqual([]);
   });
 
+  it('passthrough drops its old copy from .claude/settings.json so the hook runs once', async () => {
+    const sharedPath = join(projectPath, '.claude', 'settings.json');
+    require('fs').mkdirSync(join(projectPath, '.claude'), { recursive: true });
+    writeFileSync(sharedPath, JSON.stringify({
+      permissions: { allow: ['Bash(ls)'] },
+      hooks: {
+        SessionStart: [{
+          matcher: '',
+          hooks: [
+            { type: 'command', command: 'echo pt', name: 'pt' },
+            { type: 'command', command: 'echo mine', name: 'pt' },
+          ],
+        }],
+      },
+    }));
+    const run = () => installHooks({
+      projectPath,
+      projectId,
+      capabilitiesFilePath: join(projectPath, 'capabilities.yaml'),
+      hooks: [{ id: 'pt', on: 'sessionStart', command: 'echo pt' }],
+      providers: ['claude-code'],
+      db,
+      authFetch: makeAuthFetch(),
+      getRepoSnapshot: stubGetRepoSnapshot,
+      trackManaged: false,
+      nameTagPrefix: '',
+    });
+    await run();
+    await run();
+
+    const shared = JSON.parse(readFileSync(sharedPath, 'utf-8')) as any;
+    const local = JSON.parse(
+      readFileSync(join(projectPath, '.claude', 'settings.local.json'), 'utf-8'),
+    ) as any;
+    const all = [shared, local].flatMap((c) =>
+      (c.hooks?.SessionStart ?? []).flatMap((g: any) => g.hooks),
+    );
+    expect(all.filter((h: any) => h.command === 'echo pt')).toHaveLength(1);
+    expect(local.hooks.SessionStart[0].hooks[0].command).toBe('echo pt');
+    // A same-named entry with a different command is the user's: it stays.
+    expect(shared.hooks.SessionStart[0].hooks).toEqual([
+      { type: 'command', command: 'echo mine', name: 'pt' },
+    ]);
+    expect(shared.permissions).toEqual({ allow: ['Bash(ls)'] });
+  });
+
   it('preserves user-authored entries when capa upserts its own', async () => {
     const settingsPath = join(projectPath, '.claude', 'settings.local.json');
     require('fs').mkdirSync(join(projectPath, '.claude'), { recursive: true });
