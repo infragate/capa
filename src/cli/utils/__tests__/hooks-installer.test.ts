@@ -1119,3 +1119,110 @@ describe('hooks-installer — pruneOrphanHooks / cleanHooks', () => {
     expect(existsSync(scriptPath!)).toBe(true);
   });
 });
+
+describe('hooks-installer — shared-file warnings (#380)', () => {
+  let tempDir: string;
+  let projectPath: string;
+  let db: CapaDatabase;
+  const projectId = 'test-project';
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), 'capa-hooks-shared-'));
+    projectPath = join(tempDir, 'project');
+    require('fs').mkdirSync(projectPath, { recursive: true });
+    db = new CapaDatabase(join(tempDir, 'capa.db'));
+    db.upsertProject({ id: projectId, path: projectPath });
+  });
+
+  afterEach(() => {
+    db.close();
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  const git = (...args: string[]) =>
+    require('child_process').execFileSync('git', args, { cwd: projectPath, stdio: 'ignore' });
+
+  const installCursor = () =>
+    installHooks({
+      projectPath,
+      projectId,
+      capabilitiesFilePath: join(projectPath, 'capabilities.yaml'),
+      hooks: [
+        { id: 'a', on: 'sessionStart', command: 'echo a' },
+        { id: 'b', on: 'beforeShell', command: 'echo b' },
+      ],
+      providers: ['cursor', 'claude-code'],
+      db,
+      authFetch: makeAuthFetch(),
+      getRepoSnapshot: stubGetRepoSnapshot,
+    });
+
+  it('warns once per provider when its shared hook file is tracked by git', async () => {
+    git('init', '-q');
+    require('fs').mkdirSync(join(projectPath, '.cursor'), { recursive: true });
+    writeFileSync(join(projectPath, '.cursor', 'hooks.json'), '{}\n');
+    require('fs').mkdirSync(join(projectPath, '.claude'), { recursive: true });
+    writeFileSync(join(projectPath, '.claude', 'settings.local.json'), '{}\n');
+    git('add', '.cursor/hooks.json', '.claude/settings.local.json');
+
+    const { warnings } = await installCursor();
+    const tracked = warnings.filter((w) => /tracked by git/.test(w));
+    // Claude's file is per-clone (`local`), so only cursor warns.
+    expect(tracked).toHaveLength(1);
+    expect(tracked[0]).toContain('.cursor/hooks.json');
+  });
+
+  it('does not warn when the hook file is untracked or there is no repo', async () => {
+    expect((await installCursor()).warnings).toEqual([]);
+    git('init', '-q');
+    expect((await installCursor()).warnings).toEqual([]);
+  });
+
+  it('notes user hooks left in settings.json after a move, once', async () => {
+    const sharedPath = join(projectPath, '.claude', 'settings.json');
+    require('fs').mkdirSync(join(projectPath, '.claude'), { recursive: true });
+    const seed = (extraUserHooks: boolean) => {
+      writeFileSync(sharedPath, JSON.stringify({
+        hooks: {
+          SessionStart: [{
+            hooks: [
+              { name: 'capa:a', type: 'command', command: 'x' },
+              ...(extraUserHooks ? [{ type: 'command', command: 'u1' }, { type: 'command', command: 'u2' }] : []),
+            ],
+          }],
+        },
+      }));
+      db.upsertManagedHook({
+        projectId,
+        providerId: 'claude-code',
+        hookId: 'a',
+        configPath: sharedPath,
+        locator: JSON.stringify(['SessionStart', 0, 'hooks', 0]),
+        scriptPath: null,
+      });
+    };
+    const install = async () =>
+      (await installHooks({
+        projectPath,
+        projectId,
+        capabilitiesFilePath: join(projectPath, 'capabilities.yaml'),
+        hooks: [{ id: 'a', on: 'sessionStart', command: 'x' }],
+        providers: ['claude-code'],
+        db,
+        authFetch: makeAuthFetch(),
+        getRepoSnapshot: stubGetRepoSnapshot,
+      })).warnings;
+
+    seed(true);
+    const first = await install();
+    expect(first).toHaveLength(1);
+    expect(first[0]).toContain(".claude/settings.json still has 2 hooks capa doesn't manage");
+    // Already moved: the next install says nothing.
+    expect(await install()).toEqual([]);
+
+    // No user hooks left over: no notice.
+    db.clearManagedHooks(projectId);
+    seed(false);
+    expect(await install()).toEqual([]);
+  });
+});
