@@ -37,6 +37,7 @@ export const claudeCode: ProviderIntegration = {
 	},
 	pluginManifestPaths: [".claude-plugin/plugin.json"],
 	pluginProviderId: "claude",
+	pluginRootVars: ["CLAUDE_PLUGIN_ROOT"],
 	wrap: { binary: "claude", kind: "cli" },
 	hooks: {
 		// Hook commands are per-machine (script cache paths, project id), so they

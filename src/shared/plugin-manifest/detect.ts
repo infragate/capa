@@ -5,6 +5,7 @@ import type {
 	NormalizedPluginMCPServerDef,
 	PluginProvider,
 	UnifiedPluginManifest,
+	UnifiedRuleEntry,
 } from "../../types/plugin";
 import {
 	getAllProviders,
@@ -16,14 +17,17 @@ import {
 	parseAgentPluginsManifest,
 } from "./agent-plugins-parser";
 import { parseAgentEntries } from "./agents-parser";
-import { parseClaudeManifest } from "./claude-parser";
+import { parseClaudeManifest, parseCodexManifest } from "./claude-parser";
 import { discoverDefaultCommands } from "./commands-parser";
 import { parseCursorManifest } from "./cursor-parser";
-import { discoverDefaultHooks } from "./hooks-parser";
+import { discoverDefaultHooks, parseHooksField } from "./hooks-parser";
 import { normalizeMcpServerEntry } from "./mcp-parser";
-import { discoverDefaultRules } from "./rules-parser";
-import { detectSkippedArtifacts } from "./skipped-artifacts";
-import { parseSkillsField } from "./types-helpers";
+import { discoverDefaultRules, parseRuleEntries } from "./rules-parser";
+import {
+	detectSkippedArtifacts,
+	UI_MODULES_ARTIFACT,
+} from "./skipped-artifacts";
+import { isPlainObject, parseSkillsField } from "./types-helpers";
 
 /** Map capabilities provider names to plugin provider (manifest) names */
 function toPluginProvider(provider: string): PluginProvider | null {
@@ -121,10 +125,9 @@ function getManifestSearchOrder(
  * Detect and parse the first available plugin manifest in the repo.
  * preferredProviders: e.g. capabilities.providers (['cursor', 'claude-code']).
  *
- * Dual-manifest plugins (both `.claude-plugin` and `.cursor-plugin`) contribute
- * hooks from the sibling manifest as well — e.g. Cursor's
- * `hooks: "./hooks/hooks-cursor.json"` — so preferring Claude for MCP/OAuth
- * does not drop Cursor-declared hooks.
+ * Hooks come from every harness variant the plugin ships (`.claude-plugin`,
+ * `.cursor-plugin`, `.codex-plugin`), each tagged with its harness, so
+ * preferring Claude for MCP/OAuth does not drop another harness's hooks.
  */
 export function detectAndParseManifest(
 	repoRoot: string,
@@ -153,12 +156,14 @@ export function detectAndParseManifest(
 				manifest = parseCursorManifest(repoRoot, data, manifestDir);
 			} else if (provider === "claude") {
 				manifest = parseClaudeManifest(repoRoot, data, manifestDir);
+			} else if (provider === "codex") {
+				manifest = parseCodexManifest(repoRoot, data, manifestDir);
 			} else if (provider === "agent-plugins") {
 				// null when the root plugin.json is not an Agent Plugins manifest
 				manifest = parseAgentPluginsManifest(repoRoot, data);
 			}
 			if (manifest) {
-				return mergeSiblingProviderHooks(repoRoot, manifest);
+				return mergeVariants(repoRoot, manifest, path);
 			}
 		} catch {
 			// skip invalid manifest
@@ -225,70 +230,104 @@ export function detectAndParseManifest(
 }
 
 /**
- * When the winning manifest is Claude, also absorb hooks declared by a
- * sibling `.cursor-plugin/plugin.json` (and vice versa). Dual-shipped plugins
- * like Superpowers keep provider-specific hook files behind each manifest's
- * `hooks` field.
+ * Absorb what every other harness variant the plugin ships says for its own
+ * harness: hooks from each variant manifest, and native rules from each
+ * provider's rules dir (`.cursor/rules`, `.windsurf/rules`, ...) or a variant
+ * manifest's `rules` key.
+ *
+ * Hooks stay on their harness: a variant that says `hooks: {}` (Superpowers on
+ * Codex) gets none, and a harness without a variant gets none. Only hooks a
+ * variant manifest declares (or its default `hooks/hooks.json`) are read,
+ * never project files like `.codex/hooks.json`. Rules dirs are read because
+ * rules are inert text; hook and settings files in them never are.
  */
-function mergeSiblingProviderHooks(
+function mergeVariants(
 	repoRoot: string,
 	primary: UnifiedPluginManifest,
+	primaryPath: string,
 ): UnifiedPluginManifest {
-	const siblings: {
-		provider: "claude" | "cursor";
-		path: string;
-		dir: string;
-		parse: typeof parseClaudeManifest;
-		target: "claude-code" | "cursor";
-	}[] = [];
+	const hookEntries = [...(primary.hookEntries ?? [])];
+	const ruleEntries = [...(primary.ruleEntries ?? [])];
+	const addRules = (found: UnifiedRuleEntry[], providers: string[]) => {
+		for (const r of found) {
+			// Generic rules already cover this file (e.g. a Cursor winner's
+			// `rules: ./.cursor/rules`).
+			if (ruleEntries.some((e) => e.relativePath === r.relativePath)) continue;
+			// Ponytail ships the same `ponytail` rule once per harness dir.
+			const taken = (id: string) => ruleEntries.some((e) => e.id === id);
+			let id = taken(r.id) ? `${r.id}-${providers[0]}` : r.id;
+			for (let n = 2; taken(id); n++) id = `${r.id}-${providers[0]}-${n}`;
+			ruleEntries.push({ ...r, id, providers });
+		}
+	};
 
-	if (primary.provider === "claude") {
-		siblings.push({
-			provider: "cursor",
-			path: join(repoRoot, ".cursor-plugin", "plugin.json"),
-			dir: ".cursor-plugin",
-			parse: parseCursorManifest,
-			target: "cursor",
-		});
-	} else if (primary.provider === "cursor") {
-		siblings.push({
-			provider: "claude",
-			path: join(repoRoot, ".claude-plugin", "plugin.json"),
-			dir: ".claude-plugin",
-			parse: parseClaudeManifest,
-			target: "claude-code",
-		});
-	}
-
-	let hookEntries = [...(primary.hookEntries ?? [])];
-	for (const sib of siblings) {
-		if (!existsSync(sib.path)) continue;
-		try {
-			const data = JSON.parse(readFileSync(sib.path, "utf-8"));
-			const sibling = sib.parse(repoRoot, data, sib.dir);
-			for (const h of sibling.hookEntries ?? []) {
-				const tagged = {
-					...h,
-					targetProvider: h.targetProvider ?? sib.target,
-				};
-				const dup = hookEntries.some(
-					(e) =>
-						e.event === tagged.event &&
-						e.command === tagged.command &&
-						e.prompt === tagged.prompt &&
-						(e.targetProvider ?? sib.target) === tagged.targetProvider,
-				);
-				if (!dup) hookEntries.push(tagged);
+	let uiModules = false;
+	for (const provider of getAllProviders()) {
+		for (const rel of provider.pluginManifestPaths ?? []) {
+			if (rel === primaryPath) continue;
+			const abs = join(repoRoot, rel);
+			if (!existsSync(abs)) continue;
+			try {
+				const data = JSON.parse(readFileSync(abs, "utf-8"));
+				const record = isPlainObject(data) ? data : {};
+				const hooks = parseHooksField(repoRoot, record);
+				uiModules ||= hooks.uiModules;
+				for (const h of hooks.entries) {
+					const tagged = { ...h, targetProvider: provider.id };
+					const dup = hookEntries.some(
+						(e) =>
+							e.event === tagged.event &&
+							e.command === tagged.command &&
+							e.prompt === tagged.prompt &&
+							e.targetProvider === tagged.targetProvider,
+					);
+					if (!dup) hookEntries.push(tagged);
+				}
+				if (record.rules !== undefined) {
+					addRules(parseRuleEntries(repoRoot, { rules: record.rules }), [provider.id]);
+				}
+			} catch {
+				// variant manifest unreadable: keep the others
 			}
-		} catch {
-			// sibling manifest unreadable — keep primary only
 		}
 	}
 
-	if (hookEntries.length === (primary.hookEntries ?? []).length) {
+	// Providers sharing a rules dir (`.agents/rules`) share one native copy.
+	// Only the harness's own rule extension counts (Copilot: `.instructions.md`);
+	// Cursor also reads plain `.md`.
+	const byDir = new Map<string, { providers: string[]; exts: Set<string> }>();
+	for (const p of getAllProviders()) {
+		if (!p.rules?.dir) continue;
+		const dir = p.rules.dir.replace(/\\/g, "/");
+		const group = byDir.get(dir) ?? { providers: [], exts: new Set<string>() };
+		group.providers.push(p.id);
+		group.exts.add(p.rules.extension);
+		if (p.rules.extension === ".mdc") group.exts.add(".md");
+		byDir.set(dir, group);
+	}
+	for (const [dir, { providers, exts }] of byDir) {
+		if (!existsSync(join(repoRoot, dir))) continue;
+		addRules(parseRuleEntries(repoRoot, { rules: dir }, [...exts]), providers);
+	}
+
+	const skipped = primary.skippedArtifacts ?? [];
+	const skippedArtifacts =
+		uiModules && !skipped.includes(UI_MODULES_ARTIFACT)
+			? [...skipped, UI_MODULES_ARTIFACT]
+			: skipped;
+	if (
+		hookEntries.length === (primary.hookEntries ?? []).length &&
+		ruleEntries.length === (primary.ruleEntries ?? []).length &&
+		skippedArtifacts === skipped
+	) {
 		return primary;
 	}
-	return { ...primary, hookEntries };
+	return {
+		...primary,
+		hookEntries,
+		ruleEntries,
+		...(skippedArtifacts.length > 0 ? { skippedArtifacts } : {}),
+	};
 }
 
 /**

@@ -12,6 +12,9 @@ const SKIP_CHECKS: { kind: string; rel: string }[] = [
 	{ kind: "settings", rel: "settings.json" },
 ];
 
+/** Claude Code UI `modules` in a hooks file (status bands and the like). */
+export const UI_MODULES_ARTIFACT = "ui-modules (Claude Code only)";
+
 /**
  * Detect unsupported plugin artifacts present on disk for warning messages.
  */
