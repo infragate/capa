@@ -39,13 +39,17 @@ export const claudeCode: ProviderIntegration = {
 	pluginProviderId: "claude",
 	wrap: { binary: "claude", kind: "cli" },
 	hooks: {
-		// Claude Code reads hooks from the project-local .claude/settings.json.
-		// Docs: https://docs.claude.com/en/docs/claude-code/hooks
+		// Hook commands are per-machine (script cache paths, project id), so they
+		// go to the uncommitted .claude/settings.local.json, not the shared
+		// settings.json. Claude Code merges hooks across both files.
+		// Docs: https://code.claude.com/docs/en/settings
 		storage: {
 			kind: "inline-config",
-			configPath: ".claude/settings.json",
+			configPath: ".claude/settings.local.json",
 			format: "json",
 			hooksKey: "hooks",
+			local: true,
+			previousConfigPath: ".claude/settings.json",
 		},
 		shape: "claude",
 		supportsNameTag: true,

@@ -472,13 +472,13 @@ Per provider, hook entries land in:
 
 | Provider | Config | Format | Wrapper |
 | --- | --- | --- | --- |
-| `claude-code` | `.claude/settings.json` → `hooks` | JSON map keyed by event → `[{ matcher, hooks: [...] }]` | `name: capa:<id>` |
+| `claude-code` | `.claude/settings.local.json` → `hooks` (per-clone; add it to `.gitignore`) | JSON map keyed by event → `[{ matcher, hooks: [...] }]` | `name: capa:<id>` |
 | `cursor` | `.cursor/hooks.json` (standalone) | `{ version: 1, hooks: { ... } }` envelope | `name: capa:<id>` |
 | `codex` | `.codex/config.toml` → `[hooks]` | TOML's nested array-of-tables (`[[hooks.<Event>]] matcher = "..."` + `[[hooks.<Event>.hooks]] type = "command" command = "..."`) — same matcher-grouped envelope as Claude | `name: capa:<id>` (Codex's serde deserialiser ignores unknown fields, so the tag round-trips safely) |
 | `gemini-cli` | `.gemini/settings.json` → `hooks` | JSON map (claude-style) | `name: capa:<id>` |
 | `antigravity` | `.agents/hooks.json` (standalone) | JSON map keyed by hook name → `{ <Event>: [...] }`; tool events use `{ matcher, hooks }` groups. Command hooks only. | top-level key `capa:<id>` |
 
-Providers without a hooks integration (most of the rest of the registry) emit a warning and skip — `capa install` never fails on unsupported hooks. `capa clean` and `capa install` (via the `prune-orphan-hooks` task) keep their own entries in sync without disturbing entries you authored by hand.
+Claude Code hooks go to the uncommitted `settings.local.json` because capa's hook commands are machine-specific; capa moves its tagged entries out of an older `.claude/settings.json` on the next install and leaves your own hooks and `permissions` there. A `--passthrough` install removes an identical copy of each hook it writes (same event, matcher, name and command) from `.claude/settings.json`, so it doesn't run twice. Capa does not edit `.gitignore`, so add `.claude/settings.local.json` yourself. Codex, Gemini CLI, Cursor and Antigravity have no per-clone hooks file, so capa keeps writing their shared file and warns when git tracks it; teammates should run `capa install` rather than rely on the committed copy. After moving out of `.claude/settings.json`, install also notes how many of your own hooks are still there (the bootstrap skill can bring them into `capabilities.yaml`). Providers without a hooks integration (most of the rest of the registry) emit a warning and skip — `capa install` never fails on unsupported hooks. `capa clean` and `capa install` (via the `prune-orphan-hooks` task) keep their own entries in sync without disturbing entries you authored by hand.
 
 ## Plugins Section
 

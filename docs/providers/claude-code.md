@@ -15,8 +15,31 @@ Source-of-truth definition: [`src/shared/providers/registry.ts → claude-code`]
 | Instructions | `CLAUDE.md` | Universal marker blocks. `AGENTS.md` is **only** written if another active provider declares it (e.g. `codex`, `cursor`); a claude-code-only install never produces an `AGENTS.md`. |
 | Rules | `.claude/rules/<id>.md` | YAML frontmatter — capa's `appliesTo` maps to `paths`. A file with no `paths` is loaded unconditionally. |
 | Sub-agents | `.claude/agents/<id>.md` | Markdown + frontmatter (`name`, `description`, `model: inherit`). Also folds a `sub-agent:<id>` snippet into `CLAUDE.md`. |
-| Hooks | `.claude/settings.json` → `hooks` | JSON map keyed by event (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `SessionStart`, `SessionEnd`, `Stop`, `SubagentStop`, `PreCompact`, `Notification`). Capa upserts `[{ matcher, hooks: [{ name: "capa:<id>", type, command, timeout }] }]` and only touches the entries it tagged. |
+| Hooks | `.claude/settings.local.json` → `hooks` | JSON map keyed by event (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `SessionStart`, `SessionEnd`, `Stop`, `SubagentStop`, `PreCompact`, `Notification`). Capa upserts `[{ matcher, hooks: [{ name: "capa:<id>", type, command, timeout }] }]` and only touches the entries it tagged. |
 | Plugin manifests | `.claude-plugin/plugin.json` (`pluginProviderId: claude`) | Parsed by `parseClaudeManifest`. Hoisted to front of plugin search order — see [plugin docs](../README.md#plugin-discovery-and-unpack). |
+
+## Hooks file
+
+Capa writes hooks to `.claude/settings.local.json`, not the shared
+`.claude/settings.json`. Hook commands are tied to one machine (materialised
+scripts live under `~/.capa/hooks/<projectId>/`, and the agent activity hooks
+carry a project id derived from the clone's path), so they don't belong in a
+committed file. Claude Code merges hooks from both files, so hand-written hooks
+in `settings.json` keep running next to capa's. Each developer runs
+`capa install` to get capa's hooks.
+
+On the first install after upgrading, capa moves the entries it tagged
+(`name: "capa:<id>"`) out of `settings.json` into the local file. Your own
+hooks, `permissions` and every other key stay where they are. When
+`capa clean` leaves the local file empty, capa deletes it.
+
+Keep `.claude/settings.local.json` out of git. Claude Code ignores it on its
+own only once Claude Code itself has written the file, and capa usually creates
+it first. Add it to your `.gitignore` (or `.git/info/exclude`):
+
+```gitignore
+.claude/settings.local.json
+```
 
 ## Hooks event mapping
 
@@ -41,6 +64,6 @@ which spans a sub-agent ran.
 - Memory & rules organisation: <https://code.claude.com/docs/en/memory>
 - `.claude/rules/`: <https://code.claude.com/docs/en/memory#organize-rules-with-claude/rules/>
 - Hooks reference: <https://docs.claude.com/en/docs/claude-code/hooks>
-- Hooks settings (`.claude/settings.json` → `hooks`): <https://docs.claude.com/en/docs/claude-code/settings>
+- Settings files and precedence (`.claude/settings.local.json`): <https://code.claude.com/docs/en/settings>
 
 Last verified: 2026-05-24
