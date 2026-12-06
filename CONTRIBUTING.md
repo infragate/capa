@@ -25,6 +25,10 @@ bun run dev
 - Semicolons, double quotes where the surrounding file uses them
 - Match existing patterns in the module you're editing — don't drive-by refactor
 
+## Capabilities schema
+
+The capabilities file is validated by the zod schema in `src/shared/capabilities.ts`. Every field carries a `.meta({ description })`, written to the conventions in the comment above `capabilitiesSchema`; a test fails on any field without one. After changing the schema, run `bun run schema` and commit `schema/capabilities.schema.json`.
+
 ## Pull requests
 
 1. **One issue per PR** — keep changes focused and reviewable.

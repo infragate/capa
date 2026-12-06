@@ -122,7 +122,7 @@ describe('Provider registry', () => {
       expect(p?.hooks?.shape).toBe('claude');
       expect(p?.hooks?.storage.kind).toBe('inline-config');
       if (p?.hooks?.storage.kind === 'inline-config') {
-        expect(p.hooks.storage.configPath).toBe('.claude/settings.json');
+        expect(p.hooks.storage.configPath).toBe('.claude/settings.local.json');
         expect(p.hooks.storage.format).toBe('json');
       }
       expect(p?.hooks?.eventMap.beforeShell).toEqual({ event: 'PreToolUse', matcherPrefix: 'Bash' });
@@ -308,9 +308,11 @@ describe('Codex pilot integration', () => {
     expect(codex.subagents!.format).toBe('toml');
   });
 
-  it('has no plugin manifest paths', () => {
+  it('reads .codex-plugin manifests with Codex plugin-root vars', () => {
     const codex = getProvider('codex')!;
-    expect(codex.pluginManifestPaths).toBeUndefined();
+    expect(codex.pluginManifestPaths).toEqual(['.codex-plugin/plugin.json']);
+    expect(codex.pluginProviderId).toBe('codex');
+    expect(codex.pluginRootVars).toEqual(['PLUGIN_ROOT']);
   });
 
   it('MCP configPath resolves to .codex/config.toml', () => {
@@ -1270,7 +1272,7 @@ const expandedIntegrations: Record<string, ExpectedIntegration> = {
 };
 
 describe('Plugin manifest declarations are gated on parser support', () => {
-  // capa currently only ships parsers for the Claude and Cursor plugin
+  // capa currently only ships parsers for the Claude, Cursor and Codex plugin
   // formats (see src/shared/plugin-manifest/detect.ts). Until a provider
   // either reuses one of those schemas via `pluginProviderId` or wires its
   // own `parsePluginManifest`, it should NOT declare manifest paths —

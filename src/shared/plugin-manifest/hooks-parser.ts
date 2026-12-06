@@ -11,23 +11,32 @@ function slugify(s: string): string {
 		.slice(0, 48);
 }
 
-function loadHooksObject(
-	repoRoot: string,
-	raw: unknown,
-): Record<string, unknown> | null {
-	if (isPlainObject(raw)) {
-		// Inline: { hooks: { Event: [...] } } or bare { Event: [...] }
-		if (isPlainObject(raw.hooks)) return raw.hooks as Record<string, unknown>;
-		return raw;
+interface LoadedHooks {
+	hooks: Record<string, unknown>;
+	/** The file carries Claude Code UI `modules` (e.g. a status band). */
+	uiModules: boolean;
+}
+
+/** `modules` are UI modules, not command hooks: reported, never installed. */
+function fromHooksData(data: Record<string, unknown>): LoadedHooks {
+	const uiModules = Array.isArray(data.modules) && data.modules.length > 0;
+	if (isPlainObject(data.hooks)) {
+		return { hooks: data.hooks as Record<string, unknown>, uiModules };
 	}
+	const { modules: _modules, ...hooks } = data;
+	return { hooks, uiModules };
+}
+
+function loadHooksObject(repoRoot: string, raw: unknown): LoadedHooks | null {
+	// Inline: { hooks: { Event: [...] } } or bare { Event: [...] }
+	if (isPlainObject(raw)) return fromHooksData(raw);
 	if (typeof raw === "string") {
 		const rel = raw.replace(/^\.\//, "");
 		const abs = join(repoRoot, rel);
 		if (!existsSync(abs)) return null;
 		try {
 			const data = JSON.parse(readFileSync(abs, "utf-8"));
-			if (isPlainObject(data?.hooks)) return data.hooks as Record<string, unknown>;
-			if (isPlainObject(data)) return data;
+			if (isPlainObject(data)) return fromHooksData(data);
 		} catch {
 			return null;
 		}
@@ -161,37 +170,40 @@ function expandEventHooks(
  *
  * Cursor manifests typically set `hooks: "./hooks/hooks-cursor.json"`.
  * Claude manifests omit the field and rely on `hooks/hooks.json`.
+ * A present but empty field (`hooks: {}`) means "no hooks": no fallback.
  */
 export function parseHookEntries(
 	repoRoot: string,
 	record: Record<string, unknown>,
 ): UnifiedHookEntry[] {
+	return parseHooksField(repoRoot, record).entries;
+}
+
+/** `parseHookEntries`, plus whether the hooks files carry UI `modules`. */
+export function parseHooksField(
+	repoRoot: string,
+	record: Record<string, unknown>,
+): { entries: UnifiedHookEntry[]; uiModules: boolean } {
 	const fromManifest = record.hooks;
-	let hooksObj: Record<string, unknown> | null = null;
+	const items =
+		fromManifest === undefined || fromManifest === null
+			? ["hooks/hooks.json"]
+			: Array.isArray(fromManifest)
+				? fromManifest
+				: [fromManifest];
+	const parts = items
+		.map((item) => loadHooksObject(repoRoot, item))
+		.filter((p): p is LoadedHooks => p !== null);
 
-	if (fromManifest !== undefined && fromManifest !== null) {
-		if (Array.isArray(fromManifest)) {
-			for (const item of fromManifest) {
-				const part = loadHooksObject(repoRoot, item);
-				if (part) {
-					hooksObj = mergeHooksObjects(hooksObj ?? {}, part);
-				}
-			}
-		} else {
-			hooksObj = loadHooksObject(repoRoot, fromManifest);
-		}
-	} else {
-		hooksObj = loadHooksObject(repoRoot, "hooks/hooks.json");
-	}
-
-	if (!hooksObj) return [];
+	let hooksObj: Record<string, unknown> = {};
+	for (const part of parts) hooksObj = mergeHooksObjects(hooksObj, part.hooks);
 
 	const entries: UnifiedHookEntry[] = [];
 	for (const [event, groups] of Object.entries(hooksObj)) {
 		if (event === "description" || event === "version") continue;
 		entries.push(...expandEventHooks(event, groups));
 	}
-	return entries;
+	return { entries, uiModules: parts.some((p) => p.uiModules) };
 }
 
 export function discoverDefaultHooks(repoRoot: string): UnifiedHookEntry[] {

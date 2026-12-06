@@ -6,7 +6,11 @@ export {
 	resolveNestedPluginById,
 } from "./detect";
 
-export { resolvePluginServerDef, resolvePluginRootInString } from "./mcp-parser";
+export {
+	pluginRootVars,
+	resolvePluginServerDef,
+	resolvePluginRootInString,
+} from "./mcp-parser";
 export {
 	resolveAgentPluginsServerDef,
 	stripControlChars,

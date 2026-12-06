@@ -23,13 +23,14 @@ import {
   findPluginInDirectory,
   resolveNestedPluginById,
   resolvePluginServerDef,
+  pluginRootVars,
   resolvePluginRootInString,
   resolveAgentPluginsServerDef,
   materializeCommandAsSkill,
   stripControlChars,
 } from '../../shared/plugin-manifest';
 import { getPluginDataId, getProjectPluginDataDir, getProjectPluginsDir } from '../../shared/plugin-paths';
-import { getProvider } from '../../shared/providers';
+import { getProvider, getProviderByPluginProviderId, resolveProviderId } from '../../shared/providers';
 import { shellQuoteArg } from '../../shared/providers/hook-handlers';
 import { getGitProvider } from '../../shared/git-providers/registry';
 import { assertSafeRepoPath } from '../../shared/repo-file';
@@ -67,7 +68,7 @@ export function resolvePluginManifestRoot(
 
 /** Map plugin provider id to capa provider id for hook scoping. */
 function pluginProviderToCapaId(provider: UnifiedPluginManifest['provider']): string {
-  return provider === 'cursor' ? 'cursor' : 'claude-code';
+  return getProviderByPluginProviderId(provider)?.id ?? 'claude-code';
 }
 
 /**
@@ -94,19 +95,21 @@ function copyPluginToStable(
 }
 
 /**
- * Hooks that read the `CLAUDE_PLUGIN_ROOT` environment variable at runtime
- * (`process.env.CLAUDE_PLUGIN_ROOT`, `$CLAUDE_PLUGIN_ROOT`) break once capa
- * writes them into project settings: Claude Code only sets it for hooks of an
- * installed plugin (#326). `${CLAUDE_PLUGIN_ROOT}` placeholders were already
- * expanded, so any name left is such a read: set the variable in front of the
- * command. Exec form can't set env, so it becomes one shell command.
+ * Hooks that read a plugin-root variable at runtime
+ * (`process.env.CLAUDE_PLUGIN_ROOT`, `$CURSOR_PLUGIN_ROOT`) break once capa
+ * writes them into project settings: harnesses only set it for hooks of an
+ * installed plugin (#326). `${VAR}` placeholders were already expanded, so
+ * any name left is such a read: set the variables in front of the command.
+ * Exec form can't set env, so it becomes one shell command.
  */
 export function withPluginRootEnv(
   command: string | undefined,
   args: string[] | undefined,
   pluginRoot: string,
 ): { command: string | undefined; args: string[] | undefined; setsRoot: boolean } {
-  if (!command || !(readsPluginRootEnv(command) || (args ?? []).some(readsPluginRootEnv))) {
+  const values = command ? [command, ...(args ?? [])] : [];
+  const read = pluginRootVars().filter((name) => values.some((v) => readsEnv(v, name)));
+  if (!command || read.length === 0) {
     return { command, args, setsRoot: false };
   }
   const shellCommand = args?.length
@@ -116,7 +119,7 @@ export function withPluginRootEnv(
   // `export` (not a `VAR=x cmd` prefix) so every command of a chain or pipe
   // sees it; the hook runs in its own shell, so nothing leaks past it.
   return {
-    command: `export CLAUDE_PLUGIN_ROOT=${root}; ${shellCommand}`,
+    command: `${read.map((name) => `export ${name}=${root};`).join(' ')} ${shellCommand}`,
     args: undefined,
     setsRoot: true,
   };
@@ -124,14 +127,36 @@ export function withPluginRootEnv(
 
 /**
  * Runtime reads of the variable in the usual shells and runtimes. A bare
- * mention (`env | grep CLAUDE_PLUGIN_ROOT`) is data, not a read.
+ * mention (`env | grep CLAUDE_PLUGIN_ROOT`) is data, not a read. The prefixes
+ * end in a non-word char, so `PLUGIN_ROOT` never matches inside `CLAUDE_PLUGIN_ROOT`.
  */
-function readsPluginRootEnv(value: string): boolean {
+function readsEnv(value: string, name: string): boolean {
   return (
-    /(?:\$\{?|%|\$env:|process\.env\.)CLAUDE_PLUGIN_ROOT\b/.test(value) ||
-    /(?:process\.env|environ|ENV)\s*\[\s*['"]CLAUDE_PLUGIN_ROOT['"]/.test(value) ||
-    /(?:getenv|environ\.get|Getenv)\s*\(\s*['"]CLAUDE_PLUGIN_ROOT['"]/.test(value)
+    new RegExp(`(?:\\$\\{?|%|\\$env:|process\\.env\\.)${name}\\b`).test(value) ||
+    new RegExp(`(?:process\\.env|environ|ENV)\\s*\\[\\s*['"]${name}['"]`).test(value) ||
+    new RegExp(`(?:getenv|environ\\.get|Getenv)\\s*\\(\\s*['"]${name}['"]`).test(value)
   );
+}
+
+/**
+ * Providers each plugin rule installs for (#381): a native rule goes to its
+ * own active harnesses; a generic rule to every active harness that brought
+ * none of its own (`undefined`, i.e. all, when none did). An empty list means
+ * the rule has no harness here.
+ */
+export function pluginRuleProviders(
+  rules: { providers?: string[] }[],
+  providers: string[],
+): (string[] | undefined)[] {
+  const active = providers.map((id) => resolveProviderId(id) ?? id);
+  const withNative = new Set(rules.flatMap((r) => r.providers ?? []));
+  const generic = active.filter((id) => !withNative.has(id));
+  return rules.map((r) => {
+    if (r.providers) {
+      return r.providers.filter((id) => active.length === 0 || active.includes(id));
+    }
+    return generic.length < active.length ? generic : undefined;
+  });
 }
 
 /**
@@ -920,6 +945,7 @@ export async function resolvePlugins(
     }
 
     let hookIndex = 0;
+    let absorbedHooks = 0;
     for (const hookEntry of manifest.hookEntries ?? []) {
       const targetProvider = hookEntry.targetProvider ?? capaProviderId;
       const indexHint = hookEntry.idHint || hookIndex;
@@ -946,7 +972,7 @@ export async function resolvePlugins(
       const { command, args } = resolved;
       if (resolved.setsRoot && windowsWithoutBash()) {
         warnings.push(
-          `Plugin hook from "${manifest.name}" sets CLAUDE_PLUGIN_ROOT with sh syntax; it needs Git Bash, which was not found. Without it Claude Code runs hooks in PowerShell and this hook will fail.`,
+          `Plugin hook from "${manifest.name}" sets its plugin root variable with sh syntax; it needs Git Bash, which was not found. Without it ${getProvider(targetProvider)?.displayName ?? targetProvider} may run hooks in PowerShell and this hook will fail.`,
         );
       }
       const prompt = hookEntry.prompt
@@ -954,6 +980,14 @@ export async function resolvePlugins(
             shellQuote: true,
           })
         : undefined;
+      const leftover = [command, ...(args ?? []), prompt]
+        .join(' ')
+        .match(/\$\{[A-Z0-9_]*PLUGIN_ROOT\}/);
+      if (leftover) {
+        warnings.push(
+          `Plugin hook "${indexHint}" from "${manifest.name}" uses ${leftover[0]}, which capa does not know; it is left as written.`,
+        );
+      }
 
       // Sibling Claude/Cursor manifests often declare the same hook twice.
       // When rewritten bodies match, coalesce into one cross-provider entry.
@@ -972,6 +1006,7 @@ export async function resolvePlugins(
         sourcePlugin,
       };
       if (coalescePluginHook(mergedHooks, pluginInstallId, candidate, targetProvider)) {
+        absorbedHooks++;
         continue;
       }
 
@@ -995,7 +1030,10 @@ export async function resolvePlugins(
       mergedHooks.push(candidate);
     }
 
-    for (const ruleEntry of manifest.ruleEntries ?? []) {
+    const ruleScopes = pluginRuleProviders(manifest.ruleEntries ?? [], providers);
+    for (const [ruleIndex, ruleEntry] of (manifest.ruleEntries ?? []).entries()) {
+      const ruleProviders = ruleScopes[ruleIndex];
+      if (ruleProviders?.length === 0) continue;
       if (!isSafeCapabilityId(ruleEntry.id)) {
         warnings.push(
           `Plugin "${manifest.name}": skipping rule "${ruleEntry.id}" — ${describeUnsafeCapabilityId('Rule', ruleEntry.id)}`,
@@ -1017,6 +1055,9 @@ export async function resolvePlugins(
         description: ruleEntry.description,
         appliesTo: ruleEntry.appliesTo,
         alwaysApply: ruleEntry.alwaysApply,
+        // Scoped only to avoid a second copy where a native rule exists, not
+        // to hide it: a shared instructions file may show it to others.
+        ...(ruleProviders ? { providers: ruleProviders, visibility: 'best-effort' as const } : {}),
         sourcePlugin,
       });
     }
@@ -1033,6 +1074,17 @@ export async function resolvePlugins(
           );
         }
       }
+    }
+
+    if (
+      installedSkillIds.size === 0 &&
+      pluginServerIds.length === 0 &&
+      pluginSubagentIds.length === 0 &&
+      pluginHookIds.length === 0 &&
+      absorbedHooks === 0 &&
+      pluginRuleIds.length === 0
+    ) {
+      warnings.push(`Plugin "${manifest.name}" has nothing capa can install.`);
     }
     } catch (err: unknown) {
       if (err instanceof BlockedPhraseError) {

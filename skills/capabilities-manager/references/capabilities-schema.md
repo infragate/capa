@@ -1,8 +1,8 @@
 # Capabilities File Schema
 
-Full reference for `capabilities.yaml` / `capabilities.json` structure: basic layout, skills (all seven types), servers, tools, rules (including `type: local`), plugins (full unpack), security, `agentActivity`, `requiresCommands`, the `agents` section, and sub-agents.
+Full reference for the capabilities file structure (`capabilities.toml`, `capabilities.yaml` or `capabilities.json`, at the project root or under `.config/` or `.config/capa/`; when several exist capa takes TOML, then YAML, then JSON): basic layout, skills (all eight types), servers, tools, rules (including `type: local`), plugins (full unpack), security, `agentActivity`, `requiresCommands`, the `agents` section, and sub-agents.
 
-A machine-readable JSON Schema lives at `https://raw.githubusercontent.com/infragate/capa/main/schema/capabilities.schema.json`. `capa init` references it (a `# yaml-language-server: $schema=…` first line in YAML, a `$schema` key in JSON) so editors autocomplete and validate the file.
+A machine-readable JSON Schema lives at `https://raw.githubusercontent.com/infragate/capa/main/schema/capabilities.schema.json`. `capa init` references it (a `# yaml-language-server: $schema=…` first line in YAML, a `#:schema …` first line in TOML, a `$schema` key in JSON) so editors autocomplete and validate the file. Every field in the schema has a description, so editor hovers explain each option.
 
 ## Basic Structure (YAML)
 
@@ -23,7 +23,7 @@ options:
 
 skills:
   - id: skill-id
-    type: inline|remote|github|gitlab|local|installed|plugin
+    type: inline|remote|github|gitlab|git|local|installed|plugin
     def: { ... }
 
 servers:
@@ -242,7 +242,7 @@ Only present properties are applied. Same checks apply to agent snippet content.
 
 ## CLI Prerequisites (`options.requiresCommands`)
 
-List of `{ cli: "executable", description?: "hint" }`. Install fails if any command is missing (`which`/`where`).
+List of `{ cli: "executable", description?: "hint" }`. A command missing from `PATH` (`which`/`where`) is an install warning, or aborts the install with `onInstallError: stop`.
 
 ## Tools Section
 
@@ -472,13 +472,13 @@ Per provider, hook entries land in:
 
 | Provider | Config | Format | Wrapper |
 | --- | --- | --- | --- |
-| `claude-code` | `.claude/settings.json` → `hooks` | JSON map keyed by event → `[{ matcher, hooks: [...] }]` | `name: capa:<id>` |
+| `claude-code` | `.claude/settings.local.json` → `hooks` (per-clone; add it to `.gitignore`) | JSON map keyed by event → `[{ matcher, hooks: [...] }]` | `name: capa:<id>` |
 | `cursor` | `.cursor/hooks.json` (standalone) | `{ version: 1, hooks: { ... } }` envelope | `name: capa:<id>` |
 | `codex` | `.codex/config.toml` → `[hooks]` | TOML's nested array-of-tables (`[[hooks.<Event>]] matcher = "..."` + `[[hooks.<Event>.hooks]] type = "command" command = "..."`) — same matcher-grouped envelope as Claude | `name: capa:<id>` (Codex's serde deserialiser ignores unknown fields, so the tag round-trips safely) |
 | `gemini-cli` | `.gemini/settings.json` → `hooks` | JSON map (claude-style) | `name: capa:<id>` |
 | `antigravity` | `.agents/hooks.json` (standalone) | JSON map keyed by hook name → `{ <Event>: [...] }`; tool events use `{ matcher, hooks }` groups. Command hooks only. | top-level key `capa:<id>` |
 
-Providers without a hooks integration (most of the rest of the registry) emit a warning and skip — `capa install` never fails on unsupported hooks. `capa clean` and `capa install` (via the `prune-orphan-hooks` task) keep their own entries in sync without disturbing entries you authored by hand.
+Claude Code hooks go to the uncommitted `settings.local.json` because capa's hook commands are machine-specific; capa moves its tagged entries out of an older `.claude/settings.json` on the next install and leaves your own hooks and `permissions` there. A `--passthrough` install removes an identical copy of each hook it writes (same event, matcher, name and command) from `.claude/settings.json`, so it doesn't run twice. Capa does not edit `.gitignore`, so add `.claude/settings.local.json` yourself. Codex, Gemini CLI, Cursor and Antigravity have no per-clone hooks file, so capa keeps writing their shared file and warns when git tracks it; teammates should run `capa install` rather than rely on the committed copy. After moving out of `.claude/settings.json`, install also notes how many of your own hooks are still there (the bootstrap skill can bring them into `capabilities.yaml`). Providers without a hooks integration (most of the rest of the registry) emit a warning and skip — `capa install` never fails on unsupported hooks. `capa clean` and `capa install` (via the `prune-orphan-hooks` task) keep their own entries in sync without disturbing entries you authored by hand.
 
 ## Plugins Section
 

@@ -14,6 +14,7 @@ import {
   CAPABILITIES_SCHEMA_URL,
 } from '../capabilities';
 import { logger } from '../logger';
+import { walkSchemaFields } from '../config-reference';
 import { mkdtempSync, rmSync } from 'fs';
 import { readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
@@ -34,22 +35,22 @@ describe('capabilities', () => {
   describe('normalizeCapabilities', () => {
     it('throws a clear error for null input', () => {
       expect(() => normalizeCapabilities(null)).toThrow(
-        'capabilities file is empty or not a YAML/JSON object'
+        'capabilities file is empty or not a TOML/YAML/JSON object'
       );
     });
 
     it('throws a clear error for undefined input', () => {
       expect(() => normalizeCapabilities(undefined)).toThrow(
-        'capabilities file is empty or not a YAML/JSON object'
+        'capabilities file is empty or not a TOML/YAML/JSON object'
       );
     });
 
     it('throws a clear error for non-object input', () => {
       expect(() => normalizeCapabilities('not-an-object')).toThrow(
-        'capabilities file is empty or not a YAML/JSON object'
+        'capabilities file is empty or not a TOML/YAML/JSON object'
       );
       expect(() => normalizeCapabilities([])).toThrow(
-        'capabilities file is empty or not a YAML/JSON object'
+        'capabilities file is empty or not a TOML/YAML/JSON object'
       );
     });
 
@@ -103,7 +104,48 @@ describe('capabilities', () => {
     it('lets optional fields be null in the JSON Schema, as stripNulls does', () => {
       const servers = (buildCapabilitiesJsonSchema().properties as any).servers.anyOf[0].items;
       expect(servers.properties.description.anyOf).toContainEqual({ type: 'null' });
-      expect(servers.properties.id).toEqual({ type: 'string' });
+      expect(servers.properties.id.type).toBe('string');
+      expect(servers.properties.id.anyOf).toBeUndefined();
+    });
+
+    it('describes every field in the JSON Schema', () => {
+      // rules, hooks, agents and servers[].def.oauth2 are loose until Wave 2d,
+      // so they have no child fields yet; once tightened, theirs need text too.
+      // inline: also the fields of single-key objects (secret sources, { file }).
+      const fields = walkSchemaFields(buildCapabilitiesJsonSchema(), { inline: true });
+      const missing = fields
+        .filter((f) => typeof f.schema.description !== 'string' || !f.schema.description.trim())
+        .map((f) => f.path);
+      expect(missing).toEqual([]);
+      const paths = fields.map((f) => f.path);
+      expect(paths).toContain('tools[].def.run.args[].name');
+      expect(paths).toContain('servers[].def.env.<key>.fromCommand');
+      expect(paths).toContain('options.security.blockedPhrases.file');
+    });
+
+    it('lists every value a discriminated field accepts', () => {
+      const type = walkSchemaFields(buildCapabilitiesJsonSchema()).find((f) => f.path === 'tools[].type')!;
+      expect(type.schema.anyOf.map((s: any) => s.const)).toEqual(['mcp', 'command']);
+      expect(type.schema.description).toBeString();
+    });
+
+    it('puts field docs and static defaults on the null wrapper, where editors show them', () => {
+      const props = buildCapabilitiesJsonSchema().properties as any;
+      const options = props.options.allOf?.[0] ?? props.options.anyOf[0];
+      const defaults: Record<string, unknown> = {
+        toolExposure: 'expose-all',
+        agentActivity: true,
+        onInstallError: 'warn',
+      };
+      for (const [key, value] of Object.entries(defaults)) {
+        expect(options.properties[key].default).toBe(value);
+        expect(options.properties[key].description).toBeString();
+        expect(options.properties[key].anyOf[0].description).toBeUndefined();
+      }
+      const server = props.servers.anyOf[0].items;
+      expect(server.properties.expose.default).toBe('all');
+      const tool = props.tools.anyOf[0].items.oneOf[0];
+      expect(tool.properties.def.properties.formatter.anyOf[0].properties.timeout.default).toBe(3000);
     });
 
     it('passes through a fully populated valid capabilities object unchanged', () => {
@@ -473,6 +515,163 @@ describe('capabilities', () => {
         subagents: [],
         hooks: [],
       });
+    });
+
+    it('should write and parse TOML capabilities file', async () => {
+      const capabilities = createDefaultCapabilities();
+      const filePath = join(tempDir, 'capabilities.toml');
+
+      await writeCapabilitiesFile(filePath, 'toml', capabilities);
+      const parsed = await parseCapabilitiesFile(filePath, 'toml');
+
+      expect(parsed.skills?.map((s) => s.id)).toEqual(
+        capabilities.skills.map((s) => s.id),
+      );
+      expect(await readFile(filePath, 'utf-8')).toStartWith(`#:schema ${CAPABILITIES_SCHEMA_URL}
+`);
+      expect(parsed.options?.toolExposure).toBe('search');
+      expect(parsed.servers).toEqual([]);
+      expect(parsed.plugins).toEqual([]);
+    });
+
+    it('appends a skill entry to a TOML capabilities file', async () => {
+      const filePath = join(tempDir, 'capabilities.toml');
+      await writeCapabilitiesFile(filePath, 'toml', {
+        skills: [],
+        servers: [],
+        tools: [],
+      });
+      await appendCapabilityEntry(filePath, 'toml', 'skills', {
+        id: 'extra',
+        type: 'inline',
+        def: { content: '# Extra' },
+      });
+      const parsed = await parseCapabilitiesFile(filePath, 'toml');
+      expect(parsed.skills).toHaveLength(1);
+      expect(parsed.skills[0].id).toBe('extra');
+    });
+
+    it('rejects meaningful nulls before a fresh TOML write changes the file', async () => {
+      const filePath = join(tempDir, 'null.toml');
+      const original = '# original\nskills = []\n';
+      await Bun.write(filePath, original);
+      await expect(writeCapabilitiesFile(filePath, 'toml', { skills: [], servers: [], tools: [{ id: 'find', type: 'mcp', def: { server: '@s', tool: 'find', defaults: { filter: null } } }] })).rejects.toThrow(/tools\[0\].def.defaults.filter/);
+      expect(await Bun.file(filePath).text()).toBe(original);
+    });
+
+    it('validates patched numeric arrays with the production TOML reader before writing', async () => {
+      const filePath = join(tempDir, 'numeric.toml');
+      const original = '# keep\nskills = []\ntools = []\n';
+      await Bun.write(filePath, original);
+      await expect(appendCapabilityEntry(filePath, 'toml', 'tools', { id: 'find', type: 'mcp', def: { server: '@s', tool: 'find', defaults: { range: [1, 2.5] } } })).rejects.toThrow(/TOML.*(reader|represent|compatib)/i);
+      expect(await Bun.file(filePath).text()).toBe(original);
+    });
+
+    it('omits optional nulls while preserving comments in TOML edits', async () => {
+      const filePath = join(tempDir, 'optional.toml');
+      await Bun.write(filePath, '# keep\nskills = []\n');
+      await appendCapabilityEntry(filePath, 'toml', 'skills', { id: 'extra', type: 'inline', def: { content: 'hi', description: null } } as never);
+      expect(await Bun.file(filePath).text()).toContain('# keep');
+      const parsed = await parseCapabilitiesFile(filePath, 'toml');
+      expect(parsed.skills[0].def.description).toBeUndefined();
+    });
+
+    it('preserves supported nested arrays and rejects null array elements without writing', async () => {
+      const filePath = join(tempDir, 'arrays.toml');
+      await writeCapabilitiesFile(filePath, 'toml', { skills: [], servers: [], tools: [] });
+      await appendCapabilityEntry(filePath, 'toml', 'tools', { id: 'find', type: 'mcp', def: { server: '@s', tool: 'find', defaults: { groups: [[1], ['two']] } } });
+      const tool = (await parseCapabilitiesFile(filePath, 'toml')).tools[0];
+      expect(tool.type).toBe('mcp');
+      if (tool.type !== 'mcp') throw new Error('Expected MCP tool');
+      expect(tool.def.defaults).toEqual({ groups: [[1], ['two']] });
+      const original = await Bun.file(filePath).text();
+      await expect(appendCapabilityEntry(filePath, 'toml', 'tools', { id: 'bad', type: 'mcp', def: { server: '@s', tool: 'find', defaults: { groups: [1, null, 2] } } })).rejects.toThrow(/groups\[1\]/);
+      expect(await Bun.file(filePath).text()).toBe(original);
+    });
+
+    it('rejects unsupported programmatic objects before normalization can erase them', async () => {
+      const filePath = join(tempDir, 'objects.toml');
+      const original = '# unchanged\nskills = []\n';
+      for (const value of [new Map([['key', 'value']]), new Set(['value']), /value/, new Uint8Array([1, 2])]) {
+        await Bun.write(filePath, original);
+        await expect(writeCapabilitiesFile(filePath, 'toml', { skills: [], servers: [], tools: [{ id: 'find', type: 'mcp', def: { server: '@s', tool: 'find', defaults: { value } } }] })).rejects.toThrow(/unsupported.*object|object.*TOML/i);
+        expect(await Bun.file(filePath).text()).toBe(original);
+      }
+    });
+
+    it('preserves TOML datetimes during an unrelated edit', async () => {
+      const filePath = join(tempDir, 'datetime.toml');
+      await Bun.write(filePath, '# keep datetime\nstamp = 1979-05-27T07:32:00Z\nskills = []\n');
+      await appendCapabilityEntry(filePath, 'toml', 'skills', { id: 'extra', type: 'inline', def: { content: 'hi' } });
+      const content = await Bun.file(filePath).text();
+      expect(content).toContain('stamp = 1979-05-27T07:32:00Z');
+      expect(content).toContain('# keep datetime');
+    });
+
+    it('preserves TOML comments across append and upsertOptions', async () => {
+      const filePath = join(tempDir, 'commented.toml');
+      await Bun.write(
+        filePath,
+        [
+          '# keep me above skills',
+          'providers = ["cursor"]',
+          '',
+          '[[skills]]',
+          'id = "keep"',
+          'type = "inline"',
+          'def = {content = "a"}',
+          '',
+        ].join('\n'),
+      );
+
+      await appendCapabilityEntry(filePath, 'toml', 'skills', {
+        id: 'extra',
+        type: 'inline',
+        def: { content: 'b' },
+      });
+      await upsertOptions(filePath, 'toml', { toolExposure: 'search' });
+
+      const rewritten = await Bun.file(filePath).text();
+      expect(rewritten).toContain('# keep me above skills');
+      const parsed = await parseCapabilitiesFile(filePath, 'toml');
+      expect(parsed.skills.map((s) => s.id)).toEqual(['keep', 'extra']);
+      expect(parsed.options?.toolExposure).toBe('search');
+    });
+
+    it('preserves YAML comments across append and upsertOptions', async () => {
+      const filePath = join(tempDir, 'commented.yaml');
+      await Bun.write(
+        filePath,
+        [
+          '# keep me above skills',
+          'providers:',
+          '  - cursor',
+          '',
+          'options:',
+          '  toolExposure: on-demand # inline option comment',
+          '',
+          'skills:',
+          '  - id: keep',
+          '    type: inline',
+          '    def:',
+          '      content: a',
+          '',
+        ].join('\n'),
+      );
+
+      await appendCapabilityEntry(filePath, 'yaml', 'skills', {
+        id: 'extra',
+        type: 'inline',
+        def: { content: 'b' },
+      });
+      await upsertOptions(filePath, 'yaml', { toolExposure: 'search' });
+
+      const rewritten = await Bun.file(filePath).text();
+      expect(rewritten).toContain('# keep me above skills');
+      expect(rewritten).toContain('# inline option comment');
+      const parsed = await parseCapabilitiesFile(filePath, 'yaml');
+      expect(parsed.skills.map((s) => s.id)).toEqual(['keep', 'extra']);
+      expect(parsed.options?.toolExposure).toBe('search');
     });
 
     it('should parse MCP env/headers secret source objects', async () => {

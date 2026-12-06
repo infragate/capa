@@ -184,6 +184,14 @@ export function unknownToolMessage(
 	return `Tool not found: "${name}" is not in this project's capa tool catalog.${didYouMean}${policyNote}${next}`;
 }
 
+/** MCP protocol versions capa speaks, newest first. */
+const SUPPORTED_PROTOCOL_VERSIONS = [
+	"2025-11-25",
+	"2025-06-18",
+	"2025-03-26",
+	"2024-11-05",
+];
+
 export class CapaMCPServer {
 	private server: Server;
 	private db: CapaDatabase;
@@ -1237,6 +1245,14 @@ export class CapaMCPServer {
 	 * Handle a JSON-RPC message from HTTP transport
 	 */
 	async handleMessage(message: any): Promise<any> {
+		if (typeof message?.method !== "string") {
+			return {
+				jsonrpc: "2.0",
+				id: message?.id ?? null,
+				error: { code: -32600, message: "Invalid Request" },
+			};
+		}
+
 		// Handle initialization
 		if (message.method === "initialize") {
 			this.logger.info("Initialize request");
@@ -1262,7 +1278,11 @@ export class CapaMCPServer {
 				jsonrpc: "2.0",
 				id: message.id,
 				result: {
-					protocolVersion: "2025-11-25",
+					protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(
+						message.params?.protocolVersion,
+					)
+						? message.params.protocolVersion
+						: SUPPORTED_PROTOCOL_VERSIONS[0],
 					capabilities: {
 						tools: {},
 					},
@@ -1278,13 +1298,10 @@ export class CapaMCPServer {
 			};
 		}
 
-		// Handle initialized notification
-		if (message.method === "notifications/initialized") {
-			this.logger.debug("Initialized notification");
-			return {
-				jsonrpc: "2.0",
-				result: {},
-			};
+		// Notifications (no id) get no response; the HTTP layer answers 202.
+		if (message.id === undefined) {
+			this.logger.debug(`Notification: ${message.method}`);
+			return null;
 		}
 
 		// Handle ping (liveness check — https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/ping)

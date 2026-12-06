@@ -304,6 +304,15 @@ describe("plugin full unpack parsers", () => {
 		);
 	});
 
+	it("quotes each unquoted plugin-root path even when another is quoted", () => {
+		const resolved = resolvePluginRootInString(
+			'echo "${CLAUDE_PLUGIN_ROOT}/first" ${CURSOR_PLUGIN_ROOT}/second',
+			"/home/me/My Plugin",
+			{ shellQuote: true },
+		);
+		expect(resolved).toBe('echo "/home/me/My Plugin/first" "/home/me/My Plugin/second"');
+	});
+
 	it("resolves Cursor relative hook commands with args against the plugin root", () => {
 		const resolved = resolvePluginRootInString(
 			"./hooks/run-hook.cmd session-start",
