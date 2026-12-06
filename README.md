@@ -95,10 +95,16 @@ Browse shows the project’s `.config` folder but stays inside the project. Skil
 
 Moving a configuration also changes the base for rule and instruction paths. Adjust those relative references when moving it. The project root remains the current directory or explicit project path, including in nested Git projects.
 
-The new file points at the [JSON Schema](./schema/capabilities.schema.json), so editors with YAML/JSON language support autocomplete and validate it. For an existing YAML file, add this first line:
+The new file points at the [JSON Schema](./schema/capabilities.schema.json), so editors with YAML, TOML or JSON language support autocomplete and validate it, and explain each option on hover. For an existing YAML file, add this first line:
 
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/infragate/capa/main/schema/capabilities.schema.json
+```
+
+For TOML ([Even Better TOML](https://taplo.tamasfe.dev/)), the first line is:
+
+```toml
+#:schema https://raw.githubusercontent.com/infragate/capa/main/schema/capabilities.schema.json
 ```
 
 ### 2. Add capabilities
@@ -249,5 +255,7 @@ capa upgrade [--yes]                   # pin GitHub release + verify installer c
 Guides, the full schema reference, and the registry catalog:
 
 **[https://capa.sh](https://capa.sh/getting-started/introduction/)**
+
+Every option in the capabilities file, for the latest release: **[Configuration reference](https://capa.sh/reference/configuration/)** (generated into [`schema/configuration.md`](./schema/configuration.md)).
 
 Maintainer-oriented internals (install pipeline, provider matrix, lockfile semantics) live in [`docs/`](./docs/README.md).

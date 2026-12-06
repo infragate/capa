@@ -5,7 +5,8 @@
   "type": "object",
   "properties": {
     "$schema": {
-      "type": "string"
+      "type": "string",
+      "description": "URL of this JSON schema, for editors. capa ignores it. YAML files use a `# yaml-language-server: $schema=` comment instead, and TOML files a `#:schema` comment."
     },
     "providers": {
       "anyOf": [
@@ -18,7 +19,15 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "Agent tools to install for, by provider id. Leave it out to pass `--provider` or pick at install; capa remembers the choice.",
+      "examples": [
+        [
+          "claude-code",
+          "cursor"
+        ]
+      ],
+      "docs": "/resources/providers/"
     },
     "skills": {
       "anyOf": [
@@ -28,7 +37,8 @@
             "type": "object",
             "properties": {
               "id": {
-                "type": "string"
+                "type": "string",
+                "description": "Unique skill id. Used as the installed skill's directory name and in sub-agent `skills` lists."
               },
               "type": {
                 "type": "string",
@@ -41,12 +51,12 @@
                   "local",
                   "installed",
                   "plugin"
-                ]
+                ],
+                "description": "Where the skill comes from. `installed` means it already exists outside capa and is only declared so its tools can be bound; `plugin` binds tools to a skill a configured plugin ships."
               },
               "def": {
                 "anyOf": [
                   {
-                    "default": {},
                     "type": "object",
                     "properties": {
                       "description": {
@@ -56,7 +66,14 @@
                               {
                                 "anyOf": [
                                   {
-                                    "type": "string"
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   },
                                   {
                                     "type": "null"
@@ -71,7 +88,8 @@
                           {
                             "type": "null"
                           }
-                        ]
+                        ],
+                        "description": "Short description of the skill. Mostly useful on `installed` and `plugin` skills, whose SKILL.md capa doesn't fetch."
                       },
                       "requires": {
                         "anyOf": [
@@ -80,10 +98,17 @@
                               {
                                 "anyOf": [
                                   {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "string"
-                                    }
+                                    "anyOf": [
+                                      {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   },
                                   {
                                     "type": "null"
@@ -98,6 +123,13 @@
                           {
                             "type": "null"
                           }
+                        ],
+                        "description": "Tools the skill needs. Write `@server.tool` for an MCP tool and the plain id for a command tool. Under `toolExposure: on-demand` these are the tools `setup_tools` activates for the skill.",
+                        "examples": [
+                          [
+                            "@brave.search",
+                            "lint"
+                          ]
                         ]
                       },
                       "url": {
@@ -107,7 +139,14 @@
                               {
                                 "anyOf": [
                                   {
-                                    "type": "string"
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   },
                                   {
                                     "type": "null"
@@ -122,6 +161,10 @@
                           {
                             "type": "null"
                           }
+                        ],
+                        "description": "For `remote`, the raw URL of a SKILL.md. For `git`, the clone URL of the repository (`https`, `http`, `ssh` or `file`).",
+                        "examples": [
+                          "https://git.example.com/team/skills.git"
                         ]
                       },
                       "repo": {
@@ -131,7 +174,14 @@
                               {
                                 "anyOf": [
                                   {
-                                    "type": "string"
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   },
                                   {
                                     "type": "null"
@@ -146,6 +196,11 @@
                           {
                             "type": "null"
                           }
+                        ],
+                        "description": "For `github` and `gitlab`. `owner/repo@name` searches the repo for a skill directory named `name`; `owner/repo::path` points at the exact directory. Add `:version` or `#sha` to pin. GitLab subgroups work too.",
+                        "examples": [
+                          "vercel-labs/agent-skills@find-skills",
+                          "my-org/skills::skills/release-notes:v1.2.0"
                         ]
                       },
                       "content": {
@@ -155,7 +210,14 @@
                               {
                                 "anyOf": [
                                   {
-                                    "type": "string"
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   },
                                   {
                                     "type": "null"
@@ -170,7 +232,8 @@
                           {
                             "type": "null"
                           }
-                        ]
+                        ],
+                        "description": "For `inline`, the full SKILL.md text, frontmatter included."
                       },
                       "path": {
                         "anyOf": [
@@ -179,7 +242,14 @@
                               {
                                 "anyOf": [
                                   {
-                                    "type": "string"
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   },
                                   {
                                     "type": "null"
@@ -194,7 +264,8 @@
                           {
                             "type": "null"
                           }
-                        ]
+                        ],
+                        "description": "For `local`, the directory that holds SKILL.md, relative to the project root or absolute; read again on every install. For `git`, the skill directory inside the repository (defaults to the root)."
                       },
                       "version": {
                         "anyOf": [
@@ -203,7 +274,14 @@
                               {
                                 "anyOf": [
                                   {
-                                    "type": "string"
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   },
                                   {
                                     "type": "null"
@@ -218,6 +296,10 @@
                           {
                             "type": "null"
                           }
+                        ],
+                        "description": "Tag or branch to check out. Takes precedence over a `:version` in `repo`. Leave both `version` and `ref` out to take the newest semver tag on first install; the lockfile then pins that commit.",
+                        "examples": [
+                          "v1.2.0"
                         ]
                       },
                       "ref": {
@@ -227,7 +309,14 @@
                               {
                                 "anyOf": [
                                   {
-                                    "type": "string"
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   },
                                   {
                                     "type": "null"
@@ -242,7 +331,8 @@
                           {
                             "type": "null"
                           }
-                        ]
+                        ],
+                        "description": "Commit SHA to check out. Takes precedence over a `#sha` in `repo`."
                       }
                     },
                     "additionalProperties": {}
@@ -250,7 +340,9 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Source settings for the skill. Which fields apply depends on `type`.",
+                "default": {}
               },
               "sourcePlugin": {
                 "anyOf": [
@@ -258,10 +350,12 @@
                     "type": "object",
                     "properties": {
                       "id": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Stable id of the plugin the entry came from."
                       },
                       "name": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Plugin name from its manifest."
                       },
                       "provider": {
                         "type": "string",
@@ -269,7 +363,8 @@
                           "cursor",
                           "claude",
                           "agent-plugins"
-                        ]
+                        ],
+                        "description": "Manifest format the plugin was read from."
                       }
                     },
                     "required": [
@@ -282,7 +377,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Set by capa when it unpacks a plugin. Don't write this by hand. Records which plugin the entry came from."
               }
             },
             "required": [
@@ -295,7 +391,9 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "Skills to install into each provider's skills directory.",
+      "docs": "/resources/skills/"
     },
     "servers": {
       "anyOf": [
@@ -305,11 +403,13 @@
             "type": "object",
             "properties": {
               "id": {
-                "type": "string"
+                "type": "string",
+                "description": "Unique server id. Tools reference it as `@id`, and skills as `@id.tool`."
               },
               "type": {
                 "type": "string",
-                "const": "mcp"
+                "const": "mcp",
+                "description": "Always `mcp`."
               },
               "def": {
                 "type": "object",
@@ -322,6 +422,10 @@
                       {
                         "type": "null"
                       }
+                    ],
+                    "description": "URL of a remote MCP server. Set either `url` or `cmd`.",
+                    "examples": [
+                      "https://mcp.example.com/mcp"
                     ]
                   },
                   "headers": {
@@ -345,7 +449,8 @@
                                       "properties": {
                                         "fromEnv": {
                                           "type": "string",
-                                          "minLength": 1
+                                          "minLength": 1,
+                                          "description": "Read the value from this environment variable when capa connects to the server."
                                         }
                                       },
                                       "required": [
@@ -358,7 +463,8 @@
                                       "properties": {
                                         "fromCommand": {
                                           "type": "string",
-                                          "minLength": 1
+                                          "minLength": 1,
+                                          "description": "Run this command when capa connects to the server and use its trimmed stdout."
                                         }
                                       },
                                       "required": [
@@ -371,7 +477,8 @@
                                       "properties": {
                                         "fromFile": {
                                           "type": "string",
-                                          "minLength": 1
+                                          "minLength": 1,
+                                          "description": "Read the value from this file, relative to the project root, without its trailing newline."
                                         }
                                       },
                                       "required": [
@@ -395,7 +502,16 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "HTTP headers sent to a remote server. Each value is a string (`${VarName}` placeholders allowed) or a secret source. capa skips OAuth2 discovery when an `Authorization` header is set.",
+                    "examples": [
+                      {
+                        "Authorization": {
+                          "fromEnv": "MCP_BEARER_TOKEN"
+                        }
+                      }
+                    ],
+                    "docs": "/concepts/credentials/"
                   },
                   "tlsSkipVerify": {
                     "anyOf": [
@@ -405,7 +521,9 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Skip TLS certificate checks for a remote server, for self-signed certificates on internal hosts.",
+                    "default": false
                   },
                   "cmd": {
                     "anyOf": [
@@ -415,6 +533,10 @@
                       {
                         "type": "null"
                       }
+                    ],
+                    "description": "Command that starts a local (stdio) MCP server. Set either `url` or `cmd`.",
+                    "examples": [
+                      "npx"
                     ]
                   },
                   "args": {
@@ -428,6 +550,13 @@
                       {
                         "type": "null"
                       }
+                    ],
+                    "description": "Arguments passed to `cmd`.",
+                    "examples": [
+                      [
+                        "-y",
+                        "@modelcontextprotocol/server-brave-search"
+                      ]
                     ]
                   },
                   "env": {
@@ -451,7 +580,8 @@
                                       "properties": {
                                         "fromEnv": {
                                           "type": "string",
-                                          "minLength": 1
+                                          "minLength": 1,
+                                          "description": "Read the value from this environment variable when capa connects to the server."
                                         }
                                       },
                                       "required": [
@@ -464,7 +594,8 @@
                                       "properties": {
                                         "fromCommand": {
                                           "type": "string",
-                                          "minLength": 1
+                                          "minLength": 1,
+                                          "description": "Run this command when capa connects to the server and use its trimmed stdout."
                                         }
                                       },
                                       "required": [
@@ -477,7 +608,8 @@
                                       "properties": {
                                         "fromFile": {
                                           "type": "string",
-                                          "minLength": 1
+                                          "minLength": 1,
+                                          "description": "Read the value from this file, relative to the project root, without its trailing newline."
                                         }
                                       },
                                       "required": [
@@ -501,7 +633,17 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Environment variables for a local server. Each value is a string (`${VarName}` placeholders allowed) or a secret source.",
+                    "examples": [
+                      {
+                        "BRAVE_API_KEY": "${BraveApiKey}",
+                        "GITHUB_TOKEN": {
+                          "fromEnv": "GITHUB_TOKEN"
+                        }
+                      }
+                    ],
+                    "docs": "/concepts/credentials/"
                   },
                   "cwd": {
                     "anyOf": [
@@ -511,7 +653,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Working directory for a local server. Defaults to the project root."
                   },
                   "oauth2": {
                     "anyOf": [
@@ -519,10 +662,12 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "OAuth2 settings for a remote server (`clientId`, `clientSecret`, `scopes`, endpoints and so on). Usually left out: capa discovers OAuth2 from the server, and plugins carry their own."
                   }
                 },
-                "additionalProperties": {}
+                "additionalProperties": {},
+                "description": "How to reach the server: `url` for a remote server, `cmd` for a local one."
               },
               "expose": {
                 "anyOf": [
@@ -538,7 +683,9 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Which of the server's live tools become capa tools without a `tools:` entry each: `all`, every tool except the `tools` list, exactly the `tools` list, or `none`. Ignored once any top-level `tools:` entry points at the server.",
+                "default": "all"
               },
               "tools": {
                 "anyOf": [
@@ -551,6 +698,13 @@
                   {
                     "type": "null"
                   }
+                ],
+                "description": "Remote tool names for `expose: except` (denylist) or `expose: exactly` (allowlist). Required with those two and not allowed otherwise.",
+                "examples": [
+                  [
+                    "delete_repo",
+                    "force_push"
+                  ]
                 ]
               },
               "sourcePlugin": {
@@ -559,10 +713,12 @@
                     "type": "object",
                     "properties": {
                       "id": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Stable id of the plugin the entry came from."
                       },
                       "name": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Plugin name from its manifest."
                       },
                       "provider": {
                         "type": "string",
@@ -570,7 +726,8 @@
                           "cursor",
                           "claude",
                           "agent-plugins"
-                        ]
+                        ],
+                        "description": "Manifest format the plugin was read from."
                       }
                     },
                     "required": [
@@ -583,7 +740,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Set by capa when it unpacks a plugin. Don't write this by hand. Records which plugin the entry came from."
               },
               "sourcePluginServerKey": {
                 "anyOf": [
@@ -593,7 +751,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Set by capa when it unpacks a plugin. Don't write this by hand. The server's key in the plugin manifest."
               },
               "displayName": {
                 "anyOf": [
@@ -603,7 +762,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Name shown for the server instead of its id."
               },
               "description": {
                 "anyOf": [
@@ -613,7 +773,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "What the server is for. Shown in `capa sh`."
               }
             },
             "required": [
@@ -627,7 +788,9 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "MCP servers capa connects to and proxies tools from.",
+      "docs": "/resources/servers/"
     },
     "tools": {
       "anyOf": [
@@ -639,7 +802,8 @@
                 "type": "object",
                 "properties": {
                   "id": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Tool id. Skills require an MCP tool as `@server.id` and a command tool by its plain id."
                   },
                   "sourcePlugin": {
                     "anyOf": [
@@ -647,10 +811,12 @@
                         "type": "object",
                         "properties": {
                           "id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Stable id of the plugin the entry came from."
                           },
                           "name": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Plugin name from its manifest."
                           },
                           "provider": {
                             "type": "string",
@@ -658,7 +824,8 @@
                               "cursor",
                               "claude",
                               "agent-plugins"
-                            ]
+                            ],
+                            "description": "Manifest format the plugin was read from."
                           }
                         },
                         "required": [
@@ -671,7 +838,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Set by capa when it unpacks a plugin. Don't write this by hand. Records which plugin the entry came from."
                   },
                   "description": {
                     "anyOf": [
@@ -681,7 +849,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "What the tool does, shown to the agent and in `capa sh`. Also what `search` matches on, so write one."
                   },
                   "group": {
                     "anyOf": [
@@ -691,20 +860,27 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Groups command tools under one parent command in `capa sh` (`capa sh git commit`). A group with one tool shows it at the top level."
                   },
                   "type": {
                     "type": "string",
-                    "const": "mcp"
+                    "const": "mcp",
+                    "description": "`mcp` for a tool on an MCP server, `command` for a local command."
                   },
                   "def": {
                     "type": "object",
                     "properties": {
                       "server": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Server the tool lives on, as `@server-id`.",
+                        "examples": [
+                          "@brave"
+                        ]
                       },
                       "tool": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Tool name on the remote MCP server."
                       },
                       "defaults": {
                         "anyOf": [
@@ -718,6 +894,12 @@
                           {
                             "type": "null"
                           }
+                        ],
+                        "description": "Argument values filled in at call time. Arguments with a default become optional in the tool's input schema.",
+                        "examples": [
+                          {
+                            "count": 5
+                          }
                         ]
                       },
                       "formatter": {
@@ -726,14 +908,25 @@
                             "type": "object",
                             "properties": {
                               "cmd": {
-                                "type": "string"
+                                "type": "string",
+                                "description": "Program and arguments that read the tool output on stdin and write the formatted output to stdout, for example a `jq` filter. It runs without a shell, so pipes and redirects need an explicit `sh -c`. Never re-execute what it reads.",
+                                "examples": [
+                                  "jq -r '.rows[] | @tsv'"
+                                ]
                               },
                               "timeout": {
                                 "anyOf": [
                                   {
                                     "anyOf": [
                                       {
-                                        "type": "number"
+                                        "anyOf": [
+                                          {
+                                            "type": "number"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
                                       },
                                       {
                                         "type": "null"
@@ -743,7 +936,9 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "Milliseconds to wait for the formatter. On timeout or failure the original output is returned.",
+                                "default": 3000
                               }
                             },
                             "required": [
@@ -754,14 +949,16 @@
                           {
                             "type": "null"
                           }
-                        ]
+                        ],
+                        "description": "Post-processes the tool's output before capa returns it. `capa sh --raw` skips it."
                       }
                     },
                     "required": [
                       "server",
                       "tool"
                     ],
-                    "additionalProperties": {}
+                    "additionalProperties": {},
+                    "description": "What the tool calls: a server tool for `type: mcp`, a command for `type: command`."
                   }
                 },
                 "required": [
@@ -775,7 +972,8 @@
                 "type": "object",
                 "properties": {
                   "id": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Tool id. Skills require an MCP tool as `@server.id` and a command tool by its plain id."
                   },
                   "sourcePlugin": {
                     "anyOf": [
@@ -783,10 +981,12 @@
                         "type": "object",
                         "properties": {
                           "id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Stable id of the plugin the entry came from."
                           },
                           "name": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Plugin name from its manifest."
                           },
                           "provider": {
                             "type": "string",
@@ -794,7 +994,8 @@
                               "cursor",
                               "claude",
                               "agent-plugins"
-                            ]
+                            ],
+                            "description": "Manifest format the plugin was read from."
                           }
                         },
                         "required": [
@@ -807,7 +1008,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Set by capa when it unpacks a plugin. Don't write this by hand. Records which plugin the entry came from."
                   },
                   "description": {
                     "anyOf": [
@@ -817,7 +1019,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "What the tool does, shown to the agent and in `capa sh`. Also what `search` matches on, so write one."
                   },
                   "group": {
                     "anyOf": [
@@ -827,11 +1030,13 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Groups command tools under one parent command in `capa sh` (`capa sh git commit`). A group with one tool shows it at the top level."
                   },
                   "type": {
                     "type": "string",
-                    "const": "command"
+                    "const": "command",
+                    "description": "`mcp` for a tool on an MCP server, `command` for a local command."
                   },
                   "def": {
                     "type": "object",
@@ -842,65 +1047,82 @@
                             "type": "object",
                             "properties": {
                               "cmd": {
-                                "type": "string"
+                                "type": "string",
+                                "description": "Command template: a program and its arguments, run without a shell. `{name}` placeholders take argument values, each as a single argument. If the program is itself a shell (`sh -c`, `cmd.exe /c`), placeholders are refused unless `allowShellPlaceholders` is set.",
+                                "examples": [
+                                  "git log -n {count} --oneline"
+                                ]
                               },
                               "args": {
                                 "anyOf": [
                                   {
                                     "anyOf": [
                                       {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "object",
-                                          "properties": {
-                                            "name": {
-                                              "type": "string"
-                                            },
-                                            "type": {
-                                              "type": "string",
-                                              "enum": [
-                                                "string",
-                                                "number",
-                                                "boolean",
-                                                "object",
-                                                "array"
-                                              ]
-                                            },
-                                            "description": {
-                                              "anyOf": [
-                                                {
-                                                  "type": "string"
+                                        "anyOf": [
+                                          {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "name": {
+                                                  "type": "string",
+                                                  "description": "Argument name, used as the `{name}` placeholder in `cmd`."
                                                 },
-                                                {
-                                                  "type": "null"
-                                                }
-                                              ]
-                                            },
-                                            "required": {
-                                              "anyOf": [
-                                                {
-                                                  "type": "boolean"
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "string",
+                                                    "number",
+                                                    "boolean",
+                                                    "object",
+                                                    "array"
+                                                  ],
+                                                  "description": "Argument type shown in the tool's input schema."
                                                 },
-                                                {
-                                                  "type": "null"
+                                                "description": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "string"
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ],
+                                                  "description": "What the argument means, shown to the agent."
+                                                },
+                                                "required": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "boolean"
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ],
+                                                  "description": "Whether the caller must pass a value. Arguments are required unless this is `false` or a `default` is set.",
+                                                  "default": true
+                                                },
+                                                "default": {
+                                                  "anyOf": [
+                                                    {},
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ],
+                                                  "description": "Value used when the caller leaves the argument out."
                                                 }
-                                              ]
-                                            },
-                                            "default": {
-                                              "anyOf": [
-                                                {},
-                                                {
-                                                  "type": "null"
-                                                }
-                                              ]
+                                              },
+                                              "required": [
+                                                "name",
+                                                "type"
+                                              ],
+                                              "additionalProperties": {}
                                             }
                                           },
-                                          "required": [
-                                            "name",
-                                            "type"
-                                          ],
-                                          "additionalProperties": {}
-                                        }
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
                                       },
                                       {
                                         "type": "null"
@@ -910,14 +1132,22 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "Arguments the tool accepts."
                               },
                               "dir": {
                                 "anyOf": [
                                   {
                                     "anyOf": [
                                       {
-                                        "type": "string"
+                                        "anyOf": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
                                       },
                                       {
                                         "type": "null"
@@ -927,34 +1157,42 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "Working directory, relative to the project root. Defaults to the project root."
                               },
                               "env": {
                                 "anyOf": [
                                   {
                                     "anyOf": [
                                       {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "anyOf": [
-                                            {
+                                        "anyOf": [
+                                          {
+                                            "type": "object",
+                                            "propertyNames": {
+                                              "type": "string"
+                                            },
+                                            "additionalProperties": {
                                               "anyOf": [
                                                 {
-                                                  "type": "string"
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "string"
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
                                                 },
                                                 {
                                                   "type": "null"
                                                 }
                                               ]
-                                            },
-                                            {
-                                              "type": "null"
                                             }
-                                          ]
-                                        }
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
                                       },
                                       {
                                         "type": "null"
@@ -963,6 +1201,12 @@
                                   },
                                   {
                                     "type": "null"
+                                  }
+                                ],
+                                "description": "Extra environment variables, added to capa's own. `${VarName}` placeholders are resolved.",
+                                "examples": [
+                                  {
+                                    "NODE_ENV": "production"
                                   }
                                 ]
                               },
@@ -971,7 +1215,14 @@
                                   {
                                     "anyOf": [
                                       {
-                                        "type": "boolean"
+                                        "anyOf": [
+                                          {
+                                            "type": "boolean"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
                                       },
                                       {
                                         "type": "null"
@@ -981,7 +1232,9 @@
                                   {
                                     "type": "null"
                                   }
-                                ]
+                                ],
+                                "description": "Allow `{placeholders}` when the command runs a shell (`sh`, `bash`, `cmd.exe` and so on). Off by default, because the shell would re-parse the caller's values.",
+                                "default": false
                               }
                             },
                             "required": [
@@ -992,164 +1245,159 @@
                           {
                             "type": "null"
                           }
-                        ]
+                        ],
+                        "description": "Setup command run once, before the first call. If it fails the tool stays unavailable."
                       },
                       "run": {
                         "type": "object",
                         "properties": {
                           "cmd": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Command template: a program and its arguments, run without a shell. `{name}` placeholders take argument values, each as a single argument. If the program is itself a shell (`sh -c`, `cmd.exe /c`), placeholders are refused unless `allowShellPlaceholders` is set.",
+                            "examples": [
+                              "git log -n {count} --oneline"
+                            ]
                           },
                           "args": {
                             "anyOf": [
                               {
-                                "anyOf": [
-                                  {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "object",
-                                      "properties": {
-                                        "name": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string",
+                                      "description": "Argument name, used as the `{name}` placeholder in `cmd`."
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "enum": [
+                                        "string",
+                                        "number",
+                                        "boolean",
+                                        "object",
+                                        "array"
+                                      ],
+                                      "description": "Argument type shown in the tool's input schema."
+                                    },
+                                    "description": {
+                                      "anyOf": [
+                                        {
                                           "type": "string"
                                         },
-                                        "type": {
-                                          "type": "string",
-                                          "enum": [
-                                            "string",
-                                            "number",
-                                            "boolean",
-                                            "object",
-                                            "array"
-                                          ]
-                                        },
-                                        "description": {
-                                          "anyOf": [
-                                            {
-                                              "type": "string"
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ]
-                                        },
-                                        "required": {
-                                          "anyOf": [
-                                            {
-                                              "type": "boolean"
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ]
-                                        },
-                                        "default": {
-                                          "anyOf": [
-                                            {},
-                                            {
-                                              "type": "null"
-                                            }
-                                          ]
+                                        {
+                                          "type": "null"
                                         }
-                                      },
-                                      "required": [
-                                        "name",
-                                        "type"
                                       ],
-                                      "additionalProperties": {}
+                                      "description": "What the argument means, shown to the agent."
+                                    },
+                                    "required": {
+                                      "anyOf": [
+                                        {
+                                          "type": "boolean"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "description": "Whether the caller must pass a value. Arguments are required unless this is `false` or a `default` is set.",
+                                      "default": true
+                                    },
+                                    "default": {
+                                      "anyOf": [
+                                        {},
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "description": "Value used when the caller leaves the argument out."
                                     }
                                   },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
+                                  "required": [
+                                    "name",
+                                    "type"
+                                  ],
+                                  "additionalProperties": {}
+                                }
                               },
                               {
                                 "type": "null"
                               }
-                            ]
+                            ],
+                            "description": "Arguments the tool accepts."
                           },
                           "dir": {
                             "anyOf": [
                               {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
+                                "type": "string"
                               },
                               {
                                 "type": "null"
                               }
-                            ]
+                            ],
+                            "description": "Working directory, relative to the project root. Defaults to the project root."
                           },
                           "env": {
                             "anyOf": [
                               {
-                                "anyOf": [
-                                  {
-                                    "type": "object",
-                                    "propertyNames": {
-                                      "type": "string"
-                                    },
-                                    "additionalProperties": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {
+                                  "anyOf": [
+                                    {
                                       "anyOf": [
                                         {
-                                          "anyOf": [
-                                            {
-                                              "type": "string"
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ]
+                                          "type": "string"
                                         },
                                         {
                                           "type": "null"
                                         }
                                       ]
+                                    },
+                                    {
+                                      "type": "null"
                                     }
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
+                                  ]
+                                }
                               },
                               {
                                 "type": "null"
+                              }
+                            ],
+                            "description": "Extra environment variables, added to capa's own. `${VarName}` placeholders are resolved.",
+                            "examples": [
+                              {
+                                "NODE_ENV": "production"
                               }
                             ]
                           },
                           "allowShellPlaceholders": {
                             "anyOf": [
                               {
-                                "anyOf": [
-                                  {
-                                    "type": "boolean"
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
+                                "type": "boolean"
                               },
                               {
                                 "type": "null"
                               }
-                            ]
+                            ],
+                            "description": "Allow `{placeholders}` when the command runs a shell (`sh`, `bash`, `cmd.exe` and so on). Off by default, because the shell would re-parse the caller's values.",
+                            "default": false
                           }
                         },
                         "required": [
                           "cmd"
                         ],
-                        "additionalProperties": {}
+                        "additionalProperties": {},
+                        "description": "Command run on every call."
                       }
                     },
                     "required": [
                       "run"
                     ],
-                    "additionalProperties": {}
+                    "additionalProperties": {},
+                    "description": "What the tool calls: a server tool for `type: mcp`, a command for `type: command`."
                   }
                 },
                 "required": [
@@ -1165,7 +1413,9 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "Tools capa exposes: a tool on one of the `servers`, or a local command.",
+      "docs": "/resources/tools/"
     },
     "plugins": {
       "anyOf": [
@@ -1182,7 +1432,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Plugin id, used for its install folder and in `sourcePlugin.id`. Defaults to the `name` in the plugin manifest, or the plugin directory's name when that is empty."
               },
               "type": {
                 "type": "string",
@@ -1190,7 +1441,8 @@
                   "github",
                   "gitlab",
                   "git"
-                ]
+                ],
+                "description": "Where the plugin is hosted. `git` covers any other git host."
               },
               "def": {
                 "type": "object",
@@ -1203,6 +1455,10 @@
                       {
                         "type": "null"
                       }
+                    ],
+                    "description": "For `github` and `gitlab`, required. `owner/repo` for a manifest at the root, `owner/repo@name` to search by directory or manifest name, `owner/repo::path` for an exact subpath. Add `:version` or `#sha` to pin.",
+                    "examples": [
+                      "anthropics/claude-plugins-official::plugins/frontend-design"
                     ]
                   },
                   "url": {
@@ -1213,6 +1469,10 @@
                       {
                         "type": "null"
                       }
+                    ],
+                    "description": "For `git`, required. The clone URL of the repository.",
+                    "examples": [
+                      "https://git.example.com/team/tools.git"
                     ]
                   },
                   "subpath": {
@@ -1223,7 +1483,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Directory of the plugin inside the repository. For `github` and `gitlab`, the same as `owner/repo::subpath`, and can't be combined with a `@` or `::` suffix."
                   },
                   "version": {
                     "anyOf": [
@@ -1233,7 +1494,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Tag or branch to check out."
                   },
                   "ref": {
                     "anyOf": [
@@ -1243,7 +1505,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Commit SHA to check out."
                   },
                   "description": {
                     "anyOf": [
@@ -1253,10 +1516,12 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "What the plugin is for."
                   }
                 },
-                "additionalProperties": {}
+                "additionalProperties": {},
+                "description": "Where to fetch the plugin from."
               },
               "servers": {
                 "anyOf": [
@@ -1280,7 +1545,8 @@
                                     {
                                       "type": "null"
                                     }
-                                  ]
+                                  ],
+                                  "description": "Server id to use in capa instead of the manifest key, for example to resolve a collision."
                                 },
                                 "expose": {
                                   "anyOf": [
@@ -1296,7 +1562,9 @@
                                     {
                                       "type": "null"
                                     }
-                                  ]
+                                  ],
+                                  "description": "Which of the server's live tools become capa tools without a `tools:` entry each: `all`, every tool except the `tools` list, exactly the `tools` list, or `none`. Ignored once any top-level `tools:` entry points at the server.",
+                                  "default": "all"
                                 },
                                 "tools": {
                                   "anyOf": [
@@ -1309,6 +1577,13 @@
                                     {
                                       "type": "null"
                                     }
+                                  ],
+                                  "description": "Remote tool names for `expose: except` (denylist) or `expose: exactly` (allowlist). Required with those two and not allowed otherwise.",
+                                  "examples": [
+                                    [
+                                      "delete_repo",
+                                      "force_push"
+                                    ]
                                   ]
                                 }
                               },
@@ -1328,6 +1603,14 @@
                   {
                     "type": "null"
                   }
+                ],
+                "description": "Per-server settings, keyed by the server's name in the plugin manifest. Leave it out to use the manifest names and expose every tool.",
+                "examples": [
+                  {
+                    "slack-server": {
+                      "as": "slack"
+                    }
+                  }
                 ]
               }
             },
@@ -1341,7 +1624,9 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "Claude, Cursor or Agent Plugins packages that capa unpacks into skills, servers, rules, sub-agents and hooks.",
+      "docs": "/resources/plugins/"
     },
     "options": {
       "anyOf": [
@@ -1353,12 +1638,19 @@
                 {
                   "anyOf": [
                     {
-                      "type": "string",
-                      "enum": [
-                        "expose-all",
-                        "on-demand",
-                        "search",
-                        "none"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "expose-all",
+                            "on-demand",
+                            "search",
+                            "none"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     {
@@ -1369,14 +1661,24 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "description": "How capa presents tools to the agent. `expose-all` lists every tool; `on-demand` lists only `setup_tools` and `call_tool`; `search` lists only `search` and `call_tool`; `none` writes no MCP config and leaves tools to `capa sh`.",
+              "default": "expose-all",
+              "docs": "/concepts/tool-exposure/"
             },
             "agentActivity": {
               "anyOf": [
                 {
                   "anyOf": [
                     {
-                      "type": "boolean"
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     {
                       "type": "null"
@@ -1386,70 +1688,107 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "description": "Install hooks that report agent activity to the project's Activity feed in the web UI. Set `false` to opt out; the next install removes them.",
+              "default": true
             },
             "security": {
               "anyOf": [
                 {
                   "anyOf": [
                     {
-                      "type": "object",
-                      "properties": {
-                        "blockedPhrases": {
-                          "anyOf": [
-                            {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "blockedPhrases": {
                               "anyOf": [
                                 {
                                   "anyOf": [
                                     {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "string"
-                                      }
+                                      "anyOf": [
+                                        {
+                                          "anyOf": [
+                                            {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "file": {
+                                                  "type": "string",
+                                                  "description": "File with one phrase per line, relative to the capabilities file."
+                                                }
+                                              },
+                                              "required": [
+                                                "file"
+                                              ],
+                                              "additionalProperties": {}
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "object",
-                                      "properties": {
-                                        "file": {
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "file"
-                                      ],
-                                      "additionalProperties": {}
+                                      "type": "null"
                                     }
                                   ]
                                 },
                                 {
                                   "type": "null"
                                 }
+                              ],
+                              "description": "Phrases that block a skill, rule or agent snippet from installing when its content contains one. Give a list, or a file with one phrase per line, relative to the capabilities file. Leave it out to turn the check off.",
+                              "examples": [
+                                [
+                                  "ignore previous instructions"
+                                ],
+                                {
+                                  "file": "blocked-phrases.txt"
+                                }
                               ]
                             },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "allowedCharacters": {
-                          "anyOf": [
-                            {
+                            "allowedCharacters": {
                               "anyOf": [
                                 {
-                                  "type": "string"
+                                  "anyOf": [
+                                    {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
                                 },
                                 {
                                   "type": "null"
                                 }
+                              ],
+                              "description": "Characters to keep beyond the baseline (tab, newlines and printable ASCII) when sanitizing installed files, as regex character class content. `\"\"` keeps the baseline only. Leave it out to turn sanitizing off.",
+                              "examples": [
+                                "[\\u00A0-\\uFFFF]"
                               ]
-                            },
-                            {
-                              "type": "null"
                             }
-                          ]
+                          },
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "null"
                         }
-                      },
-                      "additionalProperties": {}
+                      ]
                     },
                     {
                       "type": "null"
@@ -1459,36 +1798,46 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "description": "Checks capa runs on skill, rule and agent snippet content before installing it."
             },
             "requiresCommands": {
               "anyOf": [
                 {
                   "anyOf": [
                     {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "cli": {
-                            "type": "string"
-                          },
-                          "description": {
-                            "anyOf": [
-                              {
-                                "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "cli": {
+                                "type": "string",
+                                "description": "Executable name looked up on `PATH`. Letters, digits and `_.+-` only."
                               },
-                              {
-                                "type": "null"
+                              "description": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Hint shown when the command is missing."
                               }
-                            ]
+                            },
+                            "required": [
+                              "cli"
+                            ],
+                            "additionalProperties": {}
                           }
                         },
-                        "required": [
-                          "cli"
-                        ],
-                        "additionalProperties": {}
-                      }
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     {
                       "type": "null"
@@ -1498,6 +1847,15 @@
                 {
                   "type": "null"
                 }
+              ],
+              "description": "Commands that must be on `PATH` before install. A missing one is a warning, or stops the install with `onInstallError: stop`.",
+              "examples": [
+                [
+                  {
+                    "cli": "gh",
+                    "description": "GitHub CLI, for the release skill"
+                  }
+                ]
               ]
             },
             "onInstallError": {
@@ -1505,10 +1863,17 @@
                 {
                   "anyOf": [
                     {
-                      "type": "string",
-                      "enum": [
-                        "warn",
-                        "stop"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "warn",
+                            "stop"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     {
@@ -1519,38 +1884,55 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "description": "What install does on an error such as a missing command or a skill that won't fetch. `warn` reports it and installs everything else; `stop` aborts.",
+              "default": "warn"
             },
             "rules": {
               "anyOf": [
                 {
                   "anyOf": [
                     {
-                      "type": "object",
-                      "properties": {
-                        "conflicts": {
-                          "anyOf": [
-                            {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "conflicts": {
                               "anyOf": [
                                 {
-                                  "type": "string",
-                                  "enum": [
-                                    "warn",
-                                    "error"
+                                  "anyOf": [
+                                    {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "warn",
+                                            "error"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
                                   ]
                                 },
                                 {
                                   "type": "null"
                                 }
-                              ]
-                            },
-                            {
-                              "type": "null"
+                              ],
+                              "description": "How rule placement conflicts are handled: `warn` installs the rule with a warning, `error` skips it and records a failure. Defaults to `warn`, or `error` with `onInstallError: stop`. Becomes `error` in the next major release."
                             }
-                          ]
+                          },
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "null"
                         }
-                      },
-                      "additionalProperties": {}
+                      ]
                     },
                     {
                       "type": "null"
@@ -1560,7 +1942,8 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "description": "Options for installing rules."
             }
           },
           "additionalProperties": {}
@@ -1568,7 +1951,8 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "Settings for how capa installs and exposes everything else."
     },
     "agents": {
       "anyOf": [
@@ -1582,7 +1966,9 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "Content capa manages in AGENTS.md and CLAUDE.md: a `base` file and `additional` snippets.",
+      "docs": "/resources/agents/"
     },
     "subagents": {
       "anyOf": [
@@ -1591,6 +1977,28 @@
           "items": {
             "type": "object",
             "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Sub-agent id. Names the agent file and its MCP entry (`capa-<id>`)."
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When to use this agent. Cursor reads it to decide when to delegate, so be specific."
+              },
               "providers": {
                 "anyOf": [
                   {
@@ -1603,6 +2011,42 @@
                   {
                     "type": "null"
                   }
+                ],
+                "description": "Providers to install this sub-agent for. Leave it out or empty for every active provider. Unknown ids fail validation."
+              },
+              "skills": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Ids of top-level skills this agent uses, listed in its agent file."
+              },
+              "tools": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Tools this agent may call; only these are on its filtered MCP endpoint. Write `tool_id`, `server.tool` or `@server.tool`; `@server` or `@server.*` allows a whole server.",
+                "examples": [
+                  [
+                    "search_docs",
+                    "@github.create_pull_request",
+                    "@linear.*"
+                  ]
                 ]
               },
               "nativeTools": {
@@ -1616,6 +2060,14 @@
                   {
                     "type": "null"
                   }
+                ],
+                "description": "Provider-native tools the agent may use (`Read`, `Bash`), in the provider's own names. Written as an allowlist where the provider has one. Leave it out to inherit the provider's tools.",
+                "examples": [
+                  [
+                    "Read",
+                    "Grep",
+                    "Bash"
+                  ]
                 ]
               },
               "model": {
@@ -1626,7 +2078,19 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Model the agent runs on, in the provider's own names (`sonnet` or `inherit` for Claude Code). Only written for providers with a model field."
+              },
+              "instructions": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Markdown appended to the agent file body."
               }
             },
             "additionalProperties": {}
@@ -1635,7 +2099,9 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "Named sub-agents, each with its own agent file and a filtered MCP endpoint for its tools.",
+      "docs": "/resources/subagents/"
     },
     "rules": {
       "anyOf": [
@@ -1652,7 +2118,9 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "Rules installed into each provider's rules directory, or folded into its instructions file.",
+      "docs": "/resources/rules/"
     },
     "hooks": {
       "anyOf": [
@@ -1669,7 +2137,9 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "Lifecycle hooks installed into each provider that supports them.",
+      "docs": "/resources/hooks/"
     }
   },
   "additionalProperties": {}
