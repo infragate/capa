@@ -8,6 +8,7 @@ import { codex } from "./entries/codex";
 import { cursor } from "./entries/cursor";
 import { geminiCli } from "./entries/gemini-cli";
 import { githubCopilot } from "./entries/github-copilot";
+import { grok } from "./entries/grok";
 import { opencode } from "./entries/opencode";
 import { partialIntegrationProviders } from "./entries/partial-integration";
 import { skillsOnlyProviders } from "./entries/skills-only";
@@ -24,6 +25,7 @@ export const providers: Record<string, ProviderIntegration> = {
 	cursor,
 	"gemini-cli": geminiCli,
 	"github-copilot": githubCopilot,
+	grok,
 	opencode,
 	...partialIntegrationProviders,
 	...skillsOnlyProviders,

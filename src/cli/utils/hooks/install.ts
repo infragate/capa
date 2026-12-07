@@ -147,6 +147,8 @@ export async function installHooks(opts: InstallHooksOptions): Promise<InstallHo
       warnings.push(`Hooks: ${provider.displayName} does not support project-level hooks (skipping)`);
       continue;
     }
+    // Already runs another active provider's hook file: writing its own copy would double-fire.
+    if (provider.hooks.skipWhenActive?.some((id) => providers.includes(id))) continue;
     const installedBefore = installed;
     for (const hook of hooks) {
       const targets = scopeHookForProvider(hook, providerId);

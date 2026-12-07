@@ -169,7 +169,7 @@ capa wrap --prune              # clean stale workspaces
 capa stop                      # stop server + active wrap sessions
 ```
 
-**Wrappable today:** Claude Code, Codex, Cursor, Gemini CLI, OpenCode, iFlow CLI, Kiro CLI, Qwen Code, Kimi CLI.
+**Wrappable today:** Claude Code, Codex, Cursor, Gemini CLI, Grok Build CLI, OpenCode, iFlow CLI, Kiro CLI, Qwen Code, Kimi CLI.
 
 > [!NOTE]
 > On Windows, creating the shadow workspace may require [Developer Mode](https://learn.microsoft.com/windows/apps/get-started/enable-your-device-for-development) (or an elevated shell) for symlinks. GitHub Copilot is not wrappable yet — it owns shared `.github/` / `.vscode/` trees that need subpath exclusions.

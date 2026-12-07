@@ -189,7 +189,7 @@ capa wrap --prune             # remove stale workspaces under ~/.capa/workspaces
 
 Runs a provider from a **shadow workspace** under `~/.capa/workspaces/` so `.cursor/`, `.claude/`, etc. never land in the real repo. CAPA symlinks the project (minus provider-owned paths), runs `capa install` into the shadow, launches the agent, and watches for capability changes.
 
-**Wrappable providers**: `claude-code` (aliases: `claude`), `codex`, `cursor` (GUI; CLI alias `agent`), `gemini-cli`, `opencode`, `iflow-cli`, `kiro-cli`, `qwen-code`, `kimi-cli`.
+**Wrappable providers**: `claude-code` (aliases: `claude`), `codex`, `cursor` (GUI; CLI alias `agent`), `gemini-cli`, `grok`, `opencode`, `iflow-cli`, `kiro-cli`, `qwen-code`, `kimi-cli`.
 
 **Not wrappable**: GitHub Copilot (owns shared `.github/` / `.vscode/` trees — subpath exclusions not implemented yet).
 
