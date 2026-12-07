@@ -3,12 +3,13 @@ import { join } from "path";
 import type { ProviderIntegration } from "../../../types/providers";
 import { home } from "../paths";
 
-// Grok Build (xAI's successor to Cursor's CLI).
+// Grok Build Terminal UI (the `grok` CLI). Grok Build's desktop Agents Window
+// reads the `.cursor/*` paths, so it is covered by the `cursor` provider.
 // Docs: https://docs.grok.com/build/features/project-rules (and its sibling pages)
 export const grok: ProviderIntegration = {
 	id: "grok",
-	displayName: "Grok Build",
-	// Grok reads `.agents/skills` only at user level (~/.agents/skills), so
+	displayName: "Grok Build CLI",
+	// The Terminal UI reads `.agents/skills` only at user level, so
 	// project skills go to its own folder.
 	skillsDir: ".grok/skills",
 	globalSkillsDir: join(home, ".grok/skills"),

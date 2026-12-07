@@ -6,6 +6,8 @@
 
 Source-of-truth definition: [`src/shared/providers/registry.ts → cursor`](../../src/shared/providers/registry.ts).
 
+Also covers the Agents Window of Grok Build (Cursor's new name), which reads the same `.cursor/*` paths. For the `grok` terminal UI, see [Grok Build CLI](./grok.md).
+
 ## Capa integration
 
 | Feature | Path | Notes |
