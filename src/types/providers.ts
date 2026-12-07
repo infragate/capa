@@ -275,6 +275,11 @@ export interface HooksIntegration {
    */
   supportsNameTag: boolean;
   /**
+   * Providers whose hook files this provider also runs. When one of them is
+   * active, capa writes no hooks for this provider so none fire twice.
+   */
+  skipWhenActive?: readonly string[];
+  /**
    * True when command entries accept exec form (`command` + `args`, spawned
    * without a shell). Otherwise `args` are appended to `command` shell-quoted.
    */

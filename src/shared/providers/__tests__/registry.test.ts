@@ -30,7 +30,7 @@ describe('Provider registry', () => {
   describe('getAllProviders', () => {
     it('returns all entries from the ported skills registry', () => {
       const all = getAllProviders();
-      expect(all.length).toBe(39);
+      expect(all.length).toBe(40);
     });
 
     it('every entry has the required base fields', () => {
@@ -1340,4 +1340,18 @@ describe('Expanded provider integrations', () => {
       }
     });
   }
+});
+
+describe('Grok Build integration', () => {
+  it('writes skills, MCP, instructions and hooks to Grok paths', () => {
+    const grok = getProvider('grok')!;
+    expect(grok.skillsDir).toBe('.grok/skills');
+    expect(grok.mcp).toMatchObject({ configPath: '.grok/config.toml', format: 'toml', serversKey: 'mcp_servers' });
+    expect(grok.instructions).toEqual({ filename: 'AGENTS.md', hierarchical: true });
+    expect(grok.rules).toBeUndefined();
+    expect(grok.subagents).toBeUndefined();
+    expect(grok.wrap).toEqual({ binary: 'grok', kind: 'cli' });
+    expect(grok.hooks?.storage).toMatchObject({ kind: 'inline-config', configPath: '.grok/hooks/capa.json', hooksKey: 'hooks' });
+    expect(grok.hooks?.skipWhenActive).toEqual(['cursor']);
+  });
 });

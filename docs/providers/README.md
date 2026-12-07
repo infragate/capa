@@ -70,6 +70,7 @@ included for completeness but lack any project-local write paths.
 | **[Gemini CLI (`gemini-cli`)](./gemini-cli.md)** | `.agents/skills/` | `.gemini/settings.json` → `mcpServers.capa.httpUrl` *(note `httpUrl`)* | `AGENTS.md` | folded into `AGENTS.md` | `.gemini/agents/*.md` |
 | **[GitHub Copilot (`github-copilot`)](./github-copilot.md)** | `.agents/skills/` | `.vscode/mcp.json` → `servers.capa.url` *(`servers` key)* | `.github/copilot-instructions.md` | `.github/instructions/*.instructions.md` (yaml: `applyTo`) | `.github/agents/*.md` *(+ snippet in `copilot-instructions.md`)* |
 | [Goose (`goose`)](./goose.md) | `.goose/skills/` | — *(global only)* | `AGENTS.md` | — | — |
+| **[Grok Build (`grok`)](./grok.md)** | `.grok/skills/` | `.grok/config.toml` → `mcp_servers.capa.url` *(TOML)* | `AGENTS.md` | folded into `AGENTS.md` | — |
 | [iFlow CLI (`iflow-cli`)](./iflow-cli.md) | `.iflow/skills/` | `.iflow/settings.json` → `mcpServers.capa.url` | `AGENTS.md` | — | — |
 | **[Junie (`junie`)](./junie.md)** | `.junie/skills/` | `.junie/mcp/mcp.json` → `mcpServers.capa.url` | `AGENTS.md` | folded into `AGENTS.md` | `.junie/agents/*.md` |
 | **[Kilo Code (`kilo`)](./kilo.md)** | `.kilocode/skills/` | `.kilocode/mcp.json` → `mcpServers.capa.url` *(legacy path, still loaded)* | `AGENTS.md` | `.kilo/rules/*.md` (no frontmatter) | `.kilo/agent/*.md` |
@@ -167,6 +168,7 @@ documentation.
 - [Droid (`droid`)](./droid.md)
 - [Gemini CLI (`gemini-cli`)](./gemini-cli.md)
 - [GitHub Copilot (`github-copilot`)](./github-copilot.md)
+- [Grok Build (`grok`)](./grok.md)
 - [Junie (`junie`)](./junie.md)
 - [Kilo Code (`kilo`)](./kilo.md)
 - [Kiro CLI (`kiro-cli`)](./kiro-cli.md)

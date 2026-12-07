@@ -22,6 +22,7 @@ export const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   droid: 'Droid',
   'gemini-cli': 'Gemini CLI',
   'github-copilot': 'GitHub Copilot',
+  grok: 'Grok Build',
   goose: 'Goose',
   junie: 'Junie',
   'iflow-cli': 'iFlow CLI',
