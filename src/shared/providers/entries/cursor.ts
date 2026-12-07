@@ -54,7 +54,8 @@ export const cursor: ProviderIntegration = {
 		// Cursor common hook stdin: conversation_id (chat) + generation_id (turn).
 		// Docs: https://cursor.com/docs/hooks
 		activityCorrelation: {
-			conversationIdFields: ["conversation_id"],
+			// sessionId: Grok Build runs .cursor/hooks.json with its own payload.
+			conversationIdFields: ["conversation_id", "sessionId"],
 			generationIdFields: ["generation_id"],
 		},
 		activityAttributes: {

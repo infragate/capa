@@ -1,7 +1,7 @@
 import { existsSync } from "fs";
 import { join } from "path";
 import type { ProviderIntegration } from "../../../types/providers";
-import { home } from "../paths";
+import { grokHome } from "../paths";
 
 // Grok Build Terminal UI (the `grok` CLI). Grok Build's desktop Agents Window
 // reads the `.cursor/*` paths, so it is covered by the `cursor` provider.
@@ -12,11 +12,12 @@ export const grok: ProviderIntegration = {
 	// The Terminal UI reads `.agents/skills` only at user level, so
 	// project skills go to its own folder.
 	skillsDir: ".grok/skills",
-	globalSkillsDir: join(home, ".grok/skills"),
-	detectInstalled: async () => existsSync(join(home, ".grok")),
+	globalSkillsDir: join(grokHome, "skills"),
+	detectInstalled: async () => existsSync(grokHome),
 	mcp: {
-		// Same `[mcp_servers.<name>]` table as Codex. Grok also merges
-		// `.mcp.json` and `.cursor/mcp.json` below this file.
+		// Same `[mcp_servers.<name>]` table as Codex. Grok also merges `.mcp.json`,
+		// `~/.claude.json` and `.cursor/mcp.json` below it. Project servers start
+		// only once the folder is trusted (`/hooks-trust` or `--trust`).
 		configPath: ".grok/config.toml",
 		format: "toml",
 		serversKey: "mcp_servers",
@@ -41,20 +42,22 @@ export const grok: ProviderIntegration = {
 			local: true,
 		},
 		shape: "claude",
-		// Grok also reads `.claude/settings.json`, whose capa entries carry `name`.
+		// Docs are silent on extra fields; Grok runs Claude settings files that carry capa `name` tags.
 		supportsNameTag: true,
 		// Grok runs `.cursor/hooks.json` too, so with Cursor active every hook
 		// would fire twice.
 		skipWhenActive: ["cursor"],
 		activityCorrelation: {
-			conversationIdFields: ["sessionId", "session_id"],
+			// Documented stdin: hookEventName, sessionId, cwd, workspaceRoot, toolName, toolInput.
+			conversationIdFields: ["sessionId"],
 			generationIdFields: [],
 		},
 		activityAttributes: {
 			attributes: [
 				{ key: "cwd", fields: ["cwd"] },
 				{ key: "workspace_roots", fields: ["workspaceRoot"] },
-				{ key: "hook_event_name", fields: ["hookEventName", "hook_event_name"] },
+				{ key: "hook_event_name", fields: ["hookEventName"] },
+				{ key: "tool_name", fields: ["toolName"] },
 			],
 		},
 		activityResultFields: ["tool_response", "toolResponse", "tool_output", "output", "result"],
@@ -65,6 +68,10 @@ export const grok: ProviderIntegration = {
 			beforeTool: { event: "PreToolUse" },
 			afterTool: { event: "PostToolUse" },
 			afterToolFailure: { event: "PostToolUseFailure" },
+			// Matchers take Claude tool names (Bash, Read, Edit), mapped by Grok.
+			beforeShell: { event: "PreToolUse", matcherPrefix: "Bash" },
+			afterShell: { event: "PostToolUse", matcherPrefix: "Bash" },
+			afterFileEdit: { event: "PostToolUse", matcherPrefix: "Edit|Write" },
 			subagentStart: { event: "SubagentStart" },
 			subagentStop: { event: "SubagentStop" },
 			preCompact: { event: "PreCompact" },
