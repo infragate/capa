@@ -22,6 +22,8 @@ export function clientUriForRegistration(redirectUri: string): string {
 	return `http://localhost${port}`;
 }
 
+export const CAPA_LOGO_URI = "https://capa.sh/logo.png";
+
 /**
  * Register a dynamic OAuth client (RFC 7591)
  */
@@ -29,21 +31,32 @@ export async function registerClient(
 	registrationEndpoint: string,
 	redirectUri: string,
 ): Promise<any> {
-	const response = await fetch(registrationEndpoint, {
-		method: "POST",
-		headers: {
-			"Content-Type": "application/json",
-		},
-		body: JSON.stringify({
-			client_name: "CAPA - Capabilities Package Manager",
-			client_uri: clientUriForRegistration(redirectUri),
-			redirect_uris: [redirectUri],
-			grant_types: ["authorization_code", "refresh_token"],
-			response_types: ["code"],
-			token_endpoint_auth_method: "none",
-			application_type: "native",
-		}),
-	});
+	const metadata = {
+		client_name: "CAPA - Capabilities Package Manager",
+		client_uri: clientUriForRegistration(redirectUri),
+		logo_uri: CAPA_LOGO_URI,
+		redirect_uris: [redirectUri],
+		grant_types: ["authorization_code", "refresh_token"],
+		response_types: ["code"],
+		token_endpoint_auth_method: "none",
+		application_type: "native",
+	};
+	const register = (body: object) =>
+		fetch(registrationEndpoint, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify(body),
+		});
+
+	let response = await register(metadata);
+	// The logo is cosmetic. Servers that check every client URI against trusted
+	// hosts (Keycloak's default anonymous policy) reject capa.sh, so retry without it.
+	if (response.status >= 400 && response.status < 500) {
+		const { logo_uri: _, ...withoutLogo } = metadata;
+		response = await register(withoutLogo);
+	}
 
 	if (!response.ok) {
 		const errorText = await response.text();
