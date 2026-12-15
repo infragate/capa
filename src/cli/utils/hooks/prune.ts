@@ -2,7 +2,7 @@ import type { CapaDatabase } from '../../../db/database';
 import type { Hook } from '../../../types/hooks';
 import { isPathInside } from '../../../shared/paths';
 import { getProvider } from '../../../shared/providers';
-import { pickMapping, scopeHookForProvider, skipsOwnHooks } from './provider-map';
+import { pickMapping, scopeHookForProvider } from './provider-map';
 import { buildHookEntry, removeManagedHookEntry } from './config-apply';
 
 export interface PruneOrphanHooksResult {
@@ -49,11 +49,6 @@ export function pruneOrphanHooks(
   const desiredByProvider = new Map<string, Set<string>>();
   for (const providerId of desiredProviders) {
     const ids = new Set<string>();
-    // A provider that runs another active provider's hooks keeps none of its own.
-    if (skipsOwnHooks(providerId, desiredProviders)) {
-      desiredByProvider.set(providerId, ids);
-      continue;
-    }
     for (const h of desiredHooks) {
       if (scopeHookForProvider(h, providerId) && canInstallHook(h, providerId)) ids.add(h.id);
     }

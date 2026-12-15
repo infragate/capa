@@ -44,9 +44,6 @@ export const grok: ProviderIntegration = {
 		shape: "claude",
 		// Docs are silent on extra fields; Grok runs Claude settings files that carry capa `name` tags.
 		supportsNameTag: true,
-		// Grok runs `.cursor/hooks.json` too, so with Cursor active every hook
-		// would fire twice.
-		skipWhenActive: ["cursor"],
 		activityCorrelation: {
 			// Documented stdin: hookEventName, sessionId, cwd, workspaceRoot, toolName, toolInput.
 			conversationIdFields: ["sessionId"],

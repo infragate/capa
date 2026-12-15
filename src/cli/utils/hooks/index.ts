@@ -38,4 +38,4 @@ export {
   type PruneOrphanHooksOptions,
 } from './prune';
 
-export { resolveProviderEventName as _resolveProviderEventName, skipsOwnHooks } from './provider-map';
+export { resolveProviderEventName as _resolveProviderEventName } from './provider-map';

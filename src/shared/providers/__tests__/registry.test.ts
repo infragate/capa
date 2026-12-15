@@ -1352,7 +1352,6 @@ describe('Grok Build integration', () => {
     expect(grok.subagents).toBeUndefined();
     expect(grok.wrap).toEqual({ binary: 'grok', kind: 'cli' });
     expect(grok.hooks?.storage).toMatchObject({ kind: 'inline-config', configPath: '.grok/hooks/capa.json', hooksKey: 'hooks' });
-    expect(grok.hooks?.skipWhenActive).toEqual(['cursor']);
     expect(grok.hooks?.eventMap.beforeShell).toEqual({ event: 'PreToolUse', matcherPrefix: 'Bash' });
   });
 });

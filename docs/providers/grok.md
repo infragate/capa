@@ -37,8 +37,10 @@ it with `grok --trust`. Headless runs (`grok -p`) need `--trust` too.
 
 The Terminal UI also reads other agents' files:
 
-- **Cursor:** `.cursor/hooks.json` and `.cursor/mcp.json`. When Cursor is an
-  active provider, capa writes no Grok hook file, so each hook fires once.
+- **Cursor:** `.cursor/mcp.json`, and `.cursor/hooks.json` only when
+  `[features] cursor_hook_entries` is on in `~/.grok/config.toml` (it is off by
+  default). capa writes Grok's own hook file either way, so with that switch on
+  and Cursor active, each capa hook fires twice in the Terminal UI.
 - **Claude Code:** `CLAUDE.md`, `*.md` in `.claude/rules/` (with `paths:`
   stripped, so scoped rules apply everywhere), Claude skills, `.mcp.json`
   (including capa's per-sub-agent servers) and `.claude/settings.json` hooks.
