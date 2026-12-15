@@ -19,7 +19,14 @@ export const claudeCode: ProviderIntegration = {
 		supportsSubAgentEntries: true,
 		defaultMcpFallbackPath: ".mcp.json",
 	},
-	instructions: { filename: "CLAUDE.md" },
+	// Claude Code reads AGENTS.md natively since v2.1.277, but only when no CLAUDE.md exists.
+	// Docs: https://code.claude.com/docs/en/memory
+	instructions: {
+		filename: "AGENTS.md",
+		legacyFilename: "CLAUDE.md",
+		legacyFilenameHint:
+			"Claude Code reads only CLAUDE.md when both files exist. Add an `@AGENTS.md` line to CLAUDE.md, or set Project instructions to claude-md-and-agents-md in /config.",
+	},
 	rules: {
 		dir: ".claude/rules",
 		extension: ".md",

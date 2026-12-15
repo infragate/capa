@@ -37,7 +37,7 @@ describe('computeInstructionLayout', () => {
   });
 
   it('does not isolate for providers that read a different default file', () => {
-    const layout = computeInstructionLayout(['claude-code', 'gemini-cli']);
+    const layout = computeInstructionLayout(['github-copilot', 'gemini-cli']);
     expect(layout.providerFile.get('gemini-cli')).toBe('AGENTS.md');
   });
 });

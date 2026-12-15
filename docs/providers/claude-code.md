@@ -12,9 +12,9 @@ Source-of-truth definition: [`src/shared/providers/registry.ts → claude-code`]
 | --- | --- | --- |
 | Skills | `.claude/skills/<id>/` | Standard SKILL.md tree. |
 | MCP | `.mcp.json` → `mcpServers.capa.url` | JSON map; per-sub-agent entries (`mcpServers.capa-<agentId>`) supported. |
-| Instructions | `CLAUDE.md` | Universal marker blocks. `AGENTS.md` is **only** written if another active provider declares it (e.g. `codex`, `cursor`); a claude-code-only install never produces an `AGENTS.md`. |
+| Instructions | `AGENTS.md` | Universal marker blocks, shared with `codex`, `cursor` and other AGENTS.md readers. Claude Code reads `AGENTS.md` natively from v2.1.277. capa never writes `CLAUDE.md`: on install it strips its old blocks from one and deletes the file if nothing else is left. Claude Code reads only `CLAUDE.md` when both exist, so if yours has your own content, capa warns; add an `@AGENTS.md` line to it, or set Project instructions to `claude-md-and-agents-md` in `/config`. |
 | Rules | `.claude/rules/<id>.md` | YAML frontmatter — capa's `appliesTo` maps to `paths`. A file with no `paths` is loaded unconditionally. |
-| Sub-agents | `.claude/agents/<id>.md` | Markdown + frontmatter (`name`, `description`, `model: inherit`). Also folds a `sub-agent:<id>` snippet into `CLAUDE.md`. |
+| Sub-agents | `.claude/agents/<id>.md` | Markdown + frontmatter (`name`, `description`, `model: inherit`). Also folds a `sub-agent:<id>` snippet into `AGENTS.md`. |
 | Hooks | `.claude/settings.local.json` → `hooks` | JSON map keyed by event (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `SessionStart`, `SessionEnd`, `Stop`, `SubagentStop`, `PreCompact`, `Notification`). Capa upserts `[{ matcher, hooks: [{ name: "capa:<id>", type, command, timeout }] }]` and only touches the entries it tagged. |
 | Plugin manifests | `.claude-plugin/plugin.json` (`pluginProviderId: claude`) | Parsed by `parseClaudeManifest`. Hoisted to front of plugin search order — see [plugin docs](../README.md#plugin-discovery-and-unpack). |
 

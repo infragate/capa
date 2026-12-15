@@ -238,10 +238,10 @@ describe('Claude Code pilot integration', () => {
     expect(claude.mcp!.supportsSubAgentEntries).toBe(true);
   });
 
-  it('has instructions integration (CLAUDE.md)', () => {
+  it('reads AGENTS.md and treats CLAUDE.md as its legacy file', () => {
     const claude = getProvider('claude-code')!;
-    expect(claude.instructions).toBeDefined();
-    expect(claude.instructions!.filename).toBe('CLAUDE.md');
+    expect(claude.instructions!.filename).toBe('AGENTS.md');
+    expect(claude.instructions!.legacyFilename).toBe('CLAUDE.md');
   });
 
   it('has rules integration (.claude/rules/*.md with paths frontmatter)', () => {

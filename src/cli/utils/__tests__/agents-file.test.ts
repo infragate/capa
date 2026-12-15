@@ -224,19 +224,16 @@ describe('getTargetFilenames', () => {
   // the provider will never read — most importantly: `claude-code` must
   // only produce `CLAUDE.md`, never a stray `AGENTS.md`.
 
-  it('returns only CLAUDE.md when claude-code is the only provider', () => {
-    const files = getTargetFilenames(['claude-code']);
-    expect(files).toEqual(['CLAUDE.md']);
-    expect(files).not.toContain('AGENTS.md');
+  it('returns only AGENTS.md when claude-code is the only provider', () => {
+    expect(getTargetFilenames(['claude-code'])).toEqual(['AGENTS.md']);
   });
 
   it('returns only AGENTS.md for universal-spec providers like codex', () => {
     expect(getTargetFilenames(['codex'])).toEqual(['AGENTS.md']);
   });
 
-  it('returns the union when claude-code and an AGENTS.md provider are both active', () => {
-    const files = getTargetFilenames(['claude-code', 'codex']);
-    expect(new Set(files)).toEqual(new Set(['CLAUDE.md', 'AGENTS.md']));
+  it('shares AGENTS.md when claude-code and codex are both active', () => {
+    expect(getTargetFilenames(['claude-code', 'codex'])).toEqual(['AGENTS.md']);
   });
 
   it('returns the provider-declared filename for non-universal providers', () => {
@@ -267,7 +264,7 @@ describe('getTargetFilenames', () => {
 
 describe('installAgentsFile + cleanAgentsFile end-to-end', () => {
   // These tests pin down the two regressions that motivated the fix:
-  //   1. claude-code-only installs must not write AGENTS.md.
+  //   1. claude-code installs write AGENTS.md, never CLAUDE.md.
   //   2. `agents.base` content must round-trip through clean — i.e. the file
   //      must be entirely deleted on `capa clean`, not left behind with
   //      orphan base content because the base was written raw.
@@ -281,7 +278,7 @@ describe('installAgentsFile + cleanAgentsFile end-to-end', () => {
     rmSync(projectDir, { recursive: true, force: true });
   });
 
-  it('writes only CLAUDE.md (not AGENTS.md) for a claude-code-only install with inline snippets', async () => {
+  it('writes only AGENTS.md (not CLAUDE.md) for a claude-code-only install with inline snippets', async () => {
     await installAgentsFile(
       projectDir,
       {
@@ -292,15 +289,34 @@ describe('installAgentsFile + cleanAgentsFile end-to-end', () => {
       ['claude-code'],
     );
 
-    expect(existsSync(join(projectDir, 'CLAUDE.md'))).toBe(true);
-    expect(existsSync(join(projectDir, 'AGENTS.md'))).toBe(false);
-
-    const claude = readFileSync(join(projectDir, 'CLAUDE.md'), 'utf8');
-    expect(claude).toContain('<!-- capa:start:team-notes -->');
-    expect(claude).toContain('Hello.');
+    expect(existsSync(join(projectDir, 'CLAUDE.md'))).toBe(false);
+    const agents = readFileSync(join(projectDir, 'AGENTS.md'), 'utf8');
+    expect(agents).toContain('<!-- capa:start:team-notes -->');
+    expect(agents).toContain('Hello.');
   });
 
-  it('writes both CLAUDE.md and AGENTS.md when claude-code and an AGENTS-using provider are both active', async () => {
+  it('moves capa blocks out of an old CLAUDE.md, deleting it when nothing else is left', async () => {
+    writeFileSync(join(projectDir, 'CLAUDE.md'), '<!-- capa:start:old -->\nOld.\n<!-- capa:end:old -->\n', 'utf8');
+    await installAgentsFile(projectDir, { additional: [{ id: 'new', type: 'inline', content: 'New.' }] }, ['claude-code']);
+    expect(existsSync(join(projectDir, 'CLAUDE.md'))).toBe(false);
+    expect(readFileSync(join(projectDir, 'AGENTS.md'), 'utf8')).toContain('New.');
+  });
+
+  it('keeps user content in an old CLAUDE.md and only strips the capa blocks', async () => {
+    writeFileSync(join(projectDir, 'CLAUDE.md'), '# Mine\n\n<!-- capa:start:old -->\nOld.\n<!-- capa:end:old -->\n', 'utf8');
+    await installAgentsFile(projectDir, { additional: [{ id: 'new', type: 'inline', content: 'New.' }] }, ['claude-code']);
+    const claude = readFileSync(join(projectDir, 'CLAUDE.md'), 'utf8');
+    expect(claude).toContain('# Mine');
+    expect(claude).not.toContain('Old.');
+  });
+
+  it('cleans capa blocks from CLAUDE.md even with no provider record', () => {
+    writeFileSync(join(projectDir, 'CLAUDE.md'), '<!-- capa:start:old -->\nOld.\n<!-- capa:end:old -->\n', 'utf8');
+    cleanAgentsFile(projectDir, []);
+    expect(existsSync(join(projectDir, 'CLAUDE.md'))).toBe(false);
+  });
+
+  it('writes one shared AGENTS.md when claude-code and an AGENTS-using provider are both active', async () => {
     await installAgentsFile(
       projectDir,
       {
@@ -311,13 +327,8 @@ describe('installAgentsFile + cleanAgentsFile end-to-end', () => {
       ['claude-code', 'codex'],
     );
 
-    expect(existsSync(join(projectDir, 'CLAUDE.md'))).toBe(true);
-    expect(existsSync(join(projectDir, 'AGENTS.md'))).toBe(true);
-
-    const claude = readFileSync(join(projectDir, 'CLAUDE.md'), 'utf8');
-    const agents = readFileSync(join(projectDir, 'AGENTS.md'), 'utf8');
-    expect(claude).toContain('Shared instructions.');
-    expect(agents).toContain('Shared instructions.');
+    expect(existsSync(join(projectDir, 'CLAUDE.md'))).toBe(false);
+    expect(readFileSync(join(projectDir, 'AGENTS.md'), 'utf8')).toContain('Shared instructions.');
   });
 
   it('wraps agents.base content in a __base__ marker block so clean can remove it', async () => {
