@@ -515,5 +515,18 @@
     "noSecurityConfig": "No security configuration",
     "dangerZone": "Danger zone",
     "dangerZoneDescription": "Remove this project from capa. The capabilities file on disk is kept."
+  },
+  "apply": {
+    "running": "Applying changes to the project",
+    "waiting": "Applying changes to the project (queued)",
+    "applied": "Changes applied to the project",
+    "problems": "Changes applied with problems",
+    "problems_other": "Changes applied with {{count}} problems",
+    "failed": "Couldn't apply changes to the project",
+    "pending": "The capabilities file changed outside the Web UI. Apply it to update the project.",
+    "applyNow": "Apply changes",
+    "retry": "Retry",
+    "dismiss": "Dismiss",
+    "credentials": "Some tools are waiting for credentials. Add them below and they'll be applied."
   }
 }

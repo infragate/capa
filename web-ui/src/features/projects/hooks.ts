@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { projectsApi } from './api';
 import { subscribeProjectEvents } from './project-events';
 import type {
+  ApplyStatus,
   CapabilitySection,
   ProjectDetail,
   Server,
@@ -112,15 +113,56 @@ export function useProjectCapabilitiesLiveSync(projectId: string | null) {
   useEffect(() => {
     if (!projectId) return;
 
+    const applyKey = ['apply-status', projectId];
     const sync = () => {
       invalidateProjectQueries(qc, projectId);
+      qc.invalidateQueries({ queryKey: applyKey });
     };
 
     return subscribeProjectEvents(projectId, {
       onOpen: sync,
       onCapabilitiesChanged: sync,
+      onApplyProgress: (ev) => {
+        qc.setQueryData<ApplyStatus>(applyKey, (prev) => ({
+          queued: false,
+          pending: false,
+          ...prev,
+          running: true,
+          applyId: ev.applyId,
+          task: ev.task,
+        }));
+      },
+      // Credentials, installed skills and server tools may all have changed.
+      onApplyDone: sync,
     });
   }, [projectId, qc]);
+}
+
+export function useApplyStatus(projectId: string | null) {
+  return useQuery({
+    queryKey: ['apply-status', projectId],
+    queryFn: () => projectsApi.getApplyStatus(projectId!),
+    enabled: !!projectId,
+    retry: false,
+  });
+}
+
+/** Apply the saved capabilities now (Apply changes / Retry). */
+export function useApplyProject(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => projectsApi.apply(projectId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['apply-status', projectId] }),
+  });
+}
+
+/** A saved credential can unblock tools that were waiting for it: validate them. */
+function applyAfterCredentials(qc: ReturnType<typeof useQueryClient>, projectId: string) {
+  qc.invalidateQueries({ queryKey: ['variables', projectId] });
+  void projectsApi.apply(projectId).then(
+    () => qc.invalidateQueries({ queryKey: ['apply-status', projectId] }),
+    () => {},
+  );
 }
 
 export function useVariables(projectId: string | null) {
@@ -137,9 +179,7 @@ export function useSaveVariables(projectId: string) {
   return useMutation({
     mutationFn: (variables: Record<string, string>) =>
       projectsApi.saveVariables(projectId, variables),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['variables', projectId] });
-    },
+    onSuccess: () => applyAfterCredentials(qc, projectId),
   });
 }
 
@@ -148,9 +188,7 @@ export function usePutVariable(projectId: string) {
   return useMutation({
     mutationFn: ({ name, value }: { name: string; value?: string }) =>
       projectsApi.putVariable(projectId, name, value ?? ''),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['variables', projectId] });
-    },
+    onSuccess: () => applyAfterCredentials(qc, projectId),
   });
 }
 

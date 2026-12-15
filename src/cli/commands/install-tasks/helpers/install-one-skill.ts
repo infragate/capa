@@ -24,7 +24,7 @@ import {
   isTextFile,
   isBlockedPhrasesEnabled,
   isCharacterSanitizationEnabled,
-  reportBlockedPhraseAndExit,
+  throwBlockedPhrase,
 } from '../../../../shared/skill-security';
 import { type CachePlatform, type GetSnapshotResult } from '../../../../shared/cache';
 import type { LockSkillEntry } from '../../../../types/lockfile';
@@ -349,13 +349,13 @@ export async function installOneSkill(
     }
     const mdCheck = checkBlockedPhrases(skillMarkdown, blockedPhrases);
     if (mdCheck.blocked) {
-      reportBlockedPhraseAndExit(skill.id, 'SKILL.md', mdCheck.phrase!);
+      throwBlockedPhrase(skill.id, 'SKILL.md', mdCheck.phrase!);
     }
     for (const [filename, content] of additionalFiles) {
       if (!isTextFile(filename)) continue;
       const check = checkBlockedPhrases(content, blockedPhrases);
       if (check.blocked) {
-        reportBlockedPhraseAndExit(skill.id, filename, check.phrase!);
+        throwBlockedPhrase(skill.id, filename, check.phrase!);
       }
     }
   }

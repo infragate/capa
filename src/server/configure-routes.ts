@@ -33,7 +33,6 @@ import {
 	loadEffectiveCapabilities,
 } from "./resolve-effective-capabilities";
 import type { SessionManager } from "./session-manager";
-import { syncProjectManagedArtifactsAndWrapShadows } from "./sync-project-artifacts";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
@@ -76,56 +75,6 @@ async function applyProjectServerEnablement(
 		);
 	}
 	deps.notifyProjectChanged?.(projectId);
-}
-
-async function syncManagedArtifactsForProject(
-	deps: ConfigureRouteDeps,
-	projectId: string,
-	capabilitiesToUse: Capabilities,
-): Promise<void> {
-	const apiLogger = logger.child("CapaServer").child("API");
-	const project = deps.db.getProject(projectId);
-	if (!project) return;
-
-	const file = await detectCapabilitiesFile(project.path);
-	if (!file) return;
-
-	const artifacts = await syncProjectManagedArtifactsAndWrapShadows({
-		projectPath: project.path,
-		projectId,
-		capabilitiesFilePath: file.path,
-		capabilities: capabilitiesToUse,
-		db: deps.db,
-		serverOrigin: deps.uiOrigin(),
-	});
-	for (const w of [
-		...artifacts.hooks.warnings,
-		...artifacts.rules.warnings,
-		...artifacts.agents.warnings,
-		...artifacts.subagents.warnings,
-	]) {
-		apiLogger.warn(w);
-	}
-	if (artifacts.hooks.installed > 0 || artifacts.hooks.removed > 0) {
-		apiLogger.info(
-			`Hooks synced (installed=${artifacts.hooks.installed}, removed=${artifacts.hooks.removed})`,
-		);
-	}
-	if (artifacts.rules.installed > 0 || artifacts.rules.removed > 0) {
-		apiLogger.info(
-			`Rules synced (installed=${artifacts.rules.installed}, removed=${artifacts.rules.removed})`,
-		);
-	}
-	if (artifacts.agents.installed > 0 || artifacts.agents.removed > 0) {
-		apiLogger.info(
-			`Agent instructions synced (installed=${artifacts.agents.installed}, removed=${artifacts.agents.removed})`,
-		);
-	}
-	if (artifacts.subagents.installed > 0 || artifacts.subagents.removed > 0) {
-		apiLogger.info(
-			`Sub-agents synced (installed=${artifacts.subagents.installed}, removed=${artifacts.subagents.removed})`,
-		);
-	}
 }
 
 /**
@@ -225,10 +174,6 @@ export async function applyProjectCapabilitiesOnly(
 		apiLogger,
 	);
 	capabilitiesToUse = refreshed.capabilities;
-
-	if (project) {
-		await syncManagedArtifactsForProject(deps, projectId, capabilitiesToUse);
-	}
 
 	apiLogger.success(
 		`Capabilities refreshed (tools=${capabilitiesToUse.tools.length}, servers=${capabilitiesToUse.servers.length})`,
@@ -480,10 +425,6 @@ export async function runProjectConfigure(
 		previousCapabilities?.servers,
 	);
 
-	if (project) {
-		await syncManagedArtifactsForProject(deps, projectId, capabilitiesToUse);
-	}
-
 	if (missingVars.length > 0 || needsOAuth2Connection) {
 		apiLogger.warn(`Missing variables: ${missingVars.join(", ")}`);
 		if (needsOAuth2Connection) {
@@ -515,7 +456,8 @@ export async function runProjectConfigure(
 	};
 }
 
-async function capabilitiesForConfigure(
+/** The on-disk capabilities, with the caller's providers overlaid. */
+export async function capabilitiesForConfigure(
 	deps: ConfigureRouteDeps,
 	projectId: string,
 	requested: Capabilities,

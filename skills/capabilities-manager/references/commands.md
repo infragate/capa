@@ -267,6 +267,8 @@ The project part reports one of: **not initialized** (no capabilities file here)
 
 The Web UI lives at `http://localhost:5912` (project editor, Activity feed, Registries, Integrations). Open it after `capa init` / `capa install` / `capa status`.
 
+Saving in the project editor applies the change to the project right away, the same way `capa install` would: skills, rules, hooks, sub-agents, agent instructions, MCP registration and `capabilities.lock`. A save that adds something capa would run (a stdio server, hook, command tool, plugin or secret command) asks for confirmation first, and the confirmation counts for the next `capa install` too. Agents that are already running keep the tools they started with in `expose-all` mode, so start a new session to use new tools. Edits made to the capabilities file outside the Web UI show an **Apply changes** button instead of applying on their own. `capa install` and a Web UI apply for the same project never run at the same time: whichever starts second waits for the other.
+
 ---
 
 ## Authentication

@@ -9,7 +9,7 @@ import {
   getAllowedCharacters,
   isBlockedPhrasesEnabled,
   isCharacterSanitizationEnabled,
-  reportBlockedPhraseAndExit,
+  throwBlockedPhrase,
 } from '../../../shared/skill-security';
 import { getAllProviders, getProvider } from '../../../shared/providers';
 import { allIsolatedInstructionFilenames, computeInstructionLayout } from '../rules-placement';
@@ -205,13 +205,7 @@ export async function installAgentsFile(
     if (blockedEnabled && blockedPhrases.length > 0) {
       const check = checkBlockedPhrases(prepared, blockedPhrases);
       if (check.blocked) {
-        if (ctx.onBlockedPhrase) {
-          ctx.onBlockedPhrase(sourceLabel, check.phrase!);
-          throw new Error(
-            `Agent instructions blocked phrase "${check.phrase}" in ${sourceLabel}`,
-          );
-        }
-        reportBlockedPhraseAndExit(sourceLabel, '(agents)', check.phrase!);
+        throwBlockedPhrase(sourceLabel, '(agents)', check.phrase!);
       }
     }
     if (sanitizeEnabled && allowedCharacters !== null) {

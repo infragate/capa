@@ -1,0 +1,376 @@
+import { readFileSync } from "fs";
+import { applyProject } from "../cli/commands/install-tasks/apply";
+import type { CapaDatabase } from "../db/database";
+import { parseCapabilitiesFile } from "../shared/capabilities";
+import { logger } from "../shared/logger";
+import { computeInstallFingerprint } from "../shared/install-fingerprint";
+import { detectCapabilitiesFile } from "../shared/paths";
+import { withProjectLock } from "../shared/project-lock";
+import type { Capabilities } from "../types/capabilities";
+import { matchRoute } from "./match-route";
+
+/** Sections whose change can add, remove or re-auth tools (D2). */
+const CONFIGURE_SECTIONS = [
+	"servers",
+	"tools",
+	"plugins",
+	"providers",
+	"options",
+] as const;
+
+/** Server apply waits this long for a running `capa install` before giving up. */
+const LOCK_WAIT_MS = 10 * 60 * 1000;
+
+export interface ApplyResult {
+	applyId: string;
+	/** Finished with no failures and no errors. */
+	ok: boolean;
+	/** False when the apply stopped early (or never started). */
+	completed: boolean;
+	added: number;
+	failed: number;
+	skipped: number;
+	errors: string[];
+	warnings: string[];
+	/** Things capa could not do for the user, e.g. "start a new agent session". */
+	notices: string[];
+	needsCredentials: boolean;
+	missingVariables: string[];
+	oauth2Servers: Array<{ serverId: string; isConnected: boolean }>;
+	finishedAt: number;
+}
+
+export interface ApplyStatus {
+	running: boolean;
+	queued: boolean;
+	applyId?: string;
+	task?: string;
+	last?: ApplyResult;
+}
+
+export interface ApplyRunnerDeps {
+	db: CapaDatabase;
+	serverUrl: () => string;
+	/** In-process configure (OAuth detection + tool validation). */
+	configure: (
+		projectId: string,
+		capabilities: Capabilities,
+		onProgress: (event: Record<string, unknown>) => void,
+	) => Promise<Record<string, unknown>>;
+	emit: (
+		projectId: string,
+		event: "apply-progress" | "apply-done",
+		data: unknown,
+	) => void;
+	/** Swappable for tests. */
+	apply?: typeof applyProject;
+}
+
+interface ProjectState {
+	running?: Promise<void>;
+	applyId?: string;
+	queuedId?: string;
+	task?: string;
+	last?: ApplyResult;
+	/** Authored capabilities the last completed apply ran with. */
+	lastCaps?: Capabilities;
+	/** Run OAuth detection and tool validation even if nothing changed (Apply / Retry). */
+	forceConfigure?: boolean;
+}
+
+let nextId = 0;
+function newApplyId(): string {
+	nextId += 1;
+	return `${Date.now().toString(36)}-${nextId}`;
+}
+
+/** Which configure-relevant sections differ (all of them when there's no previous run). */
+export function configureSectionsChanged(
+	previous: Capabilities | undefined,
+	next: Capabilities,
+): boolean {
+	if (!previous) return true;
+	return CONFIGURE_SECTIONS.some(
+		(key) => JSON.stringify(previous[key]) !== JSON.stringify(next[key]),
+	);
+}
+
+function changed(
+	previous: Capabilities | undefined,
+	next: Capabilities,
+	key: keyof Capabilities,
+): boolean {
+	return (
+		JSON.stringify(previous?.[key] ?? []) !== JSON.stringify(next[key] ?? [])
+	);
+}
+
+/**
+ * Applies a project's capabilities to its real tree after a Web UI save, the
+ * way `capa install` would (#375). One apply runs per project at a time and
+ * saves that land during a run collapse into one follow-up run, which reads
+ * the file again when it starts.
+ */
+export class ApplyRunner {
+	private readonly projects = new Map<string, ProjectState>();
+	private readonly log = logger.child("CapaServer").child("Apply");
+
+	constructor(private readonly deps: ApplyRunnerDeps) {}
+
+	/**
+	 * Queue an apply for the project; returns the id of the run that will cover it.
+	 * `force` re-runs configure too, e.g. after the user saved a missing credential.
+	 */
+	schedule(projectId: string, opts: { force?: boolean } = {}): string {
+		const st = this.state(projectId);
+		if (opts.force) st.forceConfigure = true;
+		if (st.running) {
+			st.queuedId ??= newApplyId();
+			return st.queuedId;
+		}
+		const applyId = newApplyId();
+		this.start(projectId, st, applyId);
+		return applyId;
+	}
+
+	status(projectId: string): ApplyStatus {
+		const st = this.projects.get(projectId);
+		return {
+			running: !!st?.running,
+			queued: !!st?.queuedId,
+			applyId: st?.applyId,
+			task: st?.task,
+			last: st?.last,
+		};
+	}
+
+	/** Resolves once nothing is running or queued for the project. */
+	async whenIdle(projectId: string): Promise<void> {
+		while (this.projects.get(projectId)?.running) {
+			await this.projects.get(projectId)?.running;
+		}
+	}
+
+	private state(projectId: string): ProjectState {
+		let st = this.projects.get(projectId);
+		if (!st) {
+			st = {};
+			this.projects.set(projectId, st);
+		}
+		return st;
+	}
+
+	private start(projectId: string, st: ProjectState, applyId: string): void {
+		st.applyId = applyId;
+		st.task = undefined;
+		st.running = this.run(projectId, st, applyId).finally(() => {
+			st.running = undefined;
+			st.task = undefined;
+			const queued = st.queuedId;
+			if (queued) {
+				st.queuedId = undefined;
+				this.start(projectId, st, queued);
+			}
+		});
+	}
+
+	private async run(
+		projectId: string,
+		st: ProjectState,
+		applyId: string,
+	): Promise<void> {
+		const progress = (task: string, output?: string) => {
+			st.task = task;
+			this.deps.emit(projectId, "apply-progress", { applyId, task, output });
+		};
+		let result: ApplyResult;
+		try {
+			result = await this.applyOnce(projectId, st, applyId, progress);
+		} catch (err) {
+			// Never let an apply take down a request or the daemon.
+			const message = err instanceof Error ? err.message : String(err);
+			this.log.warn(`Apply failed for ${projectId}: ${message}`);
+			result = emptyResult(applyId, { completed: false, errors: [message] });
+		}
+		st.last = result;
+		this.deps.emit(projectId, "apply-done", result);
+	}
+
+	private async applyOnce(
+		projectId: string,
+		st: ProjectState,
+		applyId: string,
+		progress: (task: string, output?: string) => void,
+	): Promise<ApplyResult> {
+		const project = this.deps.db.getProject(projectId);
+		if (!project) throw new Error("Project not found");
+		const file = await detectCapabilitiesFile(project.path);
+		if (!file) throw new Error("No capabilities file found in project");
+		const capabilitiesText = readFileSync(file.path, "utf8");
+		const capabilities = await parseCapabilitiesFile(file.path, file.format);
+		// applyProject rewrites `providers` with the resolved list.
+		const authored = structuredClone(capabilities);
+		const previous = st.lastCaps;
+		const runConfigure =
+			!!st.forceConfigure || configureSectionsChanged(previous, authored);
+		st.forceConfigure = false;
+
+		const apply = this.deps.apply ?? applyProject;
+		const outcome = await withProjectLock(
+			projectId,
+			"server",
+			() =>
+				apply(projectId, {
+					projectPath: project.path,
+					identityPath: project.path,
+					capabilitiesFile: file,
+					capabilitiesText,
+					capabilities,
+					serverUrl: this.deps.serverUrl(),
+					// The UI edits the file; it doesn't choose providers for later installs.
+					persistProviders: false,
+					// `where`/`which` from the daemon flash console windows on Windows,
+					// so check PATH only when the options (and so requiresCommands) changed.
+					skipPrerequisites: !runConfigure,
+					// The UI opens its own credentials panel.
+					skipCredentialOpen: true,
+					skipConfigure: !runConfigure,
+					configure: (caps, onProgress) =>
+						this.deps.configure(projectId, caps, onProgress),
+					db: this.deps.db,
+					reporter: {
+						start: (title) => progress(title),
+						output: (title, output) => progress(title, output),
+						end: () => {},
+					},
+				}),
+			{
+				waitMs: LOCK_WAIT_MS,
+				onWait: () => progress("Waiting for capa install to finish"),
+			},
+		);
+
+		const { ctx } = outcome;
+		if (outcome.completed) st.lastCaps = authored;
+		const configureResult = (ctx.configureResult ?? {}) as {
+			needsCredentials?: boolean;
+			missingVariables?: string[];
+			oauth2Servers?: Array<{ serverId: string; isConnected: boolean }>;
+		};
+		const errors = [...ctx.failures, ...ctx.errors];
+		if (outcome.error !== undefined) {
+			errors.push(
+				outcome.error instanceof Error
+					? outcome.error.message
+					: String(outcome.error),
+			);
+		}
+		const result = emptyResult(applyId, {
+			completed: outcome.completed,
+			added: ctx.added,
+			failed: ctx.failed,
+			skipped: ctx.skipped,
+			errors: [...new Set(errors)],
+			warnings: [...new Set(ctx.warnings)],
+			notices: noticesFor(previous, authored, ctx.capabilitiesToUse),
+			needsCredentials: !!configureResult.needsCredentials,
+			missingVariables: configureResult.missingVariables ?? [],
+			oauth2Servers: (configureResult.oauth2Servers ?? []).map((s) => ({
+				serverId: s.serverId,
+				isConnected: s.isConnected,
+			})),
+		});
+		return result;
+	}
+}
+
+/**
+ * What the user still has to do themselves. Kept as plain strings (D6): capa
+ * can't restart an agent, and in expose-all a running agent never re-lists tools.
+ */
+function noticesFor(
+	previous: Capabilities | undefined,
+	authored: Capabilities,
+	merged: Capabilities,
+): string[] {
+	const notices: string[] = [];
+	const exposure = merged.options?.toolExposure ?? "expose-all";
+	if (
+		exposure === "expose-all" &&
+		previous &&
+		(changed(previous, authored, "servers") ||
+			changed(previous, authored, "tools") ||
+			changed(previous, authored, "plugins"))
+	) {
+		notices.push(
+			"Agents that are already running keep the tools they started with. Start a new agent session to use the new tools.",
+		);
+	}
+	if (previous && changed(previous, authored, "hooks")) {
+		notices.push("Hook changes take effect in new agent sessions.");
+	}
+	return notices;
+}
+
+function emptyResult(
+	applyId: string,
+	fields: Partial<ApplyResult>,
+): ApplyResult {
+	const result: ApplyResult = {
+		applyId,
+		ok: false,
+		completed: true,
+		added: 0,
+		failed: 0,
+		skipped: 0,
+		errors: [],
+		warnings: [],
+		notices: [],
+		needsCredentials: false,
+		missingVariables: [],
+		oauth2Servers: [],
+		finishedAt: Date.now(),
+		...fields,
+	};
+	result.ok =
+		result.completed && result.failed === 0 && result.errors.length === 0;
+	return result;
+}
+
+/**
+ * `GET /api/projects/:id/apply`: the apply status, plus `pending` when the
+ * project differs from what was last applied (same check as `capa status`),
+ * e.g. after an edit on disk (D3).
+ * `POST /api/projects/:id/apply`: apply now, configure included.
+ */
+export async function dispatchApply(
+	runner: ApplyRunner,
+	db: CapaDatabase,
+	path: string,
+	method: string,
+): Promise<Response | null> {
+	const match = matchRoute(path, "/api/projects/:projectId/apply");
+	if (!match) return null;
+	const { projectId } = match;
+	const project = db.getProject(projectId);
+	if (!project) {
+		return Response.json({ error: "Project not found" }, { status: 404 });
+	}
+	if (method === "POST") {
+		return Response.json({
+			applyId: runner.schedule(projectId, { force: true }),
+		});
+	}
+	if (method === "GET") {
+		const status = runner.status(projectId);
+		const installed = db.getProjectInstallState(projectId);
+		const current = await computeInstallFingerprint(project.path);
+		const pending =
+			!status.running &&
+			!status.queued &&
+			current !== null &&
+			installed?.fingerprint !== current;
+		return Response.json({ ...status, pending });
+	}
+	return null;
+}

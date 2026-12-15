@@ -1,4 +1,5 @@
 import type { Task } from '../../ui';
+import { BlockedPhraseError } from '../../../shared/skill-security';
 import type { InstallCtx } from './context';
 import { checkGitInstalled, gitOAuthHelpText } from './helpers/git';
 import { installOneSkill } from './helpers/install-one-skill';
@@ -50,6 +51,7 @@ export function installSkillsTask(): Task<InstallCtx> {
             ctx.resolvedRepos,
           );
         } catch (err: unknown) {
+          if (err instanceof BlockedPhraseError) throw err;
           const message = err instanceof Error ? err.message : String(err);
           recordInstallFailure(
             ctx,
