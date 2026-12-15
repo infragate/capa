@@ -59,6 +59,13 @@ skills:
       repo: anthropics/skills@frontend-design
       description: Design guidance for the web UI in web-ui/
 
+servers:
+  - id: sharecube
+    type: mcp
+    description: ShareCube, for publishing design docs and reviews as shareable artifacts.
+    def:
+      url: https://app.sharecube.io/mcp
+
 rules:
   - id: capabilities-schema
     type: inline
