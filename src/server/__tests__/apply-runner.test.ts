@@ -84,8 +84,11 @@ describe("ApplyRunner (Web UI saves applied to the project, #375)", () => {
 
 	afterEach(() => {
 		db.close();
-		process.env.HOME = saved.HOME;
-		process.env.USERPROFILE = saved.USERPROFILE;
+		// Assigning undefined would store the string "undefined".
+		for (const [key, value] of Object.entries(saved)) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
 		try {
 			// Windows can keep SQLite WAL/SHM locked briefly after close().
 			rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });

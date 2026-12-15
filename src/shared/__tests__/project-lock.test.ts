@@ -19,8 +19,11 @@ describe("withProjectLock", () => {
 	});
 
 	afterEach(() => {
-		process.env.HOME = saved.HOME;
-		process.env.USERPROFILE = saved.USERPROFILE;
+		// Assigning undefined would store the string "undefined".
+		for (const [key, value] of Object.entries(saved)) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
 		rmSync(home, { recursive: true, force: true });
 	});
 
