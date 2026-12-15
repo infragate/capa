@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { CapaDatabase } from '../../../../db/database';
-import { installHooks } from '..';
+import { installHooks, pruneOrphanHooks } from '..';
+import { syncSystemActivityHooks } from '../../../../shared/agent-activity-sync';
 import type { Hook } from '../../../../types/hooks';
 
 const HOOKS: Hook[] = [{ id: 'greet', on: 'sessionStart', type: 'command', command: 'echo hi' }];
@@ -49,5 +50,28 @@ describe('Grok Build hooks', () => {
     await install(['cursor', 'grok']);
     expect(existsSync(join(projectPath, '.cursor', 'hooks.json'))).toBe(true);
     expect(existsSync(join(projectPath, '.grok', 'hooks', 'capa.json'))).toBe(false);
+  });
+
+  const grokFile = () => join(projectPath, '.grok', 'hooks', 'capa.json');
+
+  it('writes no Grok activity hooks when Cursor is active', async () => {
+    await syncSystemActivityHooks({
+      projectPath,
+      projectId: 'p',
+      capabilitiesFilePath: join(projectPath, 'capabilities.yaml'),
+      capabilities: { providers: ['cursor', 'grok'] } as never,
+      providers: ['cursor', 'grok'],
+      db,
+      quiet: true,
+    });
+    expect(existsSync(join(projectPath, '.cursor', 'hooks.json'))).toBe(true);
+    expect(existsSync(grokFile())).toBe(false);
+  });
+
+  it('prunes Grok hooks once Cursor is added', async () => {
+    await install(['grok']);
+    expect(readFileSync(grokFile(), 'utf-8')).toContain('capa:greet');
+    pruneOrphanHooks(projectPath, 'p', HOOKS, ['cursor', 'grok'], db);
+    expect(existsSync(grokFile()) && readFileSync(grokFile(), 'utf-8').includes('capa:greet')).toBe(false);
   });
 });

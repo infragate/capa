@@ -91,3 +91,8 @@ export function toCanonicalOrScopedHookOn(
 
   return best ?? `${providerId}:${nativeEvent}`;
 }
+
+/** True when this provider already runs another active provider's hook file, so capa writes none of its own (they would fire twice). */
+export function skipsOwnHooks(providerId: string, activeProviders: readonly string[]): boolean {
+  return !!getProvider(providerId)?.hooks?.skipWhenActive?.some((id) => activeProviders.includes(id));
+}

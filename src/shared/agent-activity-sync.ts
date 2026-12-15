@@ -14,6 +14,7 @@ import { validateHooks } from "./hooks-validate";
 import {
 	installHooks,
 	pruneOrphanHooks,
+	skipsOwnHooks,
 	type PruneOrphanHooksOptions,
 } from "../cli/utils/hooks";
 
@@ -66,6 +67,8 @@ export async function syncSystemActivityHooks(opts: {
 	if (enabled && opts.providers.length > 0) {
 		const authFetch = createAuthenticatedFetch(opts.db);
 		for (const providerId of opts.providers) {
+			// installHooks only sees this one provider, so check the skip here.
+			if (skipsOwnHooks(providerId, opts.providers)) continue;
 			const hooks = buildSystemActivityHooks(opts.projectId, providerId);
 			const result = await installHooks({
 				projectPath: opts.projectPath,

@@ -18,7 +18,7 @@ import { assertCapaOwnedInstallPath } from '../../../shared/install-path-guard';
 import type { ManagedHookRow } from '../../../db/managed-hooks';
 import { isCapaNameTag } from '../../../shared/providers/hook-handlers';
 import { readJsonFile } from './json-io';
-import { scopeHookForProvider, pickMapping, resolveProviderEventName } from './provider-map';
+import { scopeHookForProvider, pickMapping, resolveProviderEventName, skipsOwnHooks } from './provider-map';
 
 // ---------------------------------------------------------------------------
 // Public surface
@@ -147,8 +147,7 @@ export async function installHooks(opts: InstallHooksOptions): Promise<InstallHo
       warnings.push(`Hooks: ${provider.displayName} does not support project-level hooks (skipping)`);
       continue;
     }
-    // Already runs another active provider's hook file: writing its own copy would double-fire.
-    if (provider.hooks.skipWhenActive?.some((id) => providers.includes(id))) continue;
+    if (skipsOwnHooks(providerId, providers)) continue;
     const installedBefore = installed;
     for (const hook of hooks) {
       const targets = scopeHookForProvider(hook, providerId);
