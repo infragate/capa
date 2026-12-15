@@ -48,6 +48,11 @@ skills:
     def:
       repo: anthropics/skills@skill-creator
       description: Write and evaluate skills, including evals like the ones in skills/*/evals
+  - id: typescript-advanced-types
+    type: github
+    def:
+      repo: wshobson/agents@typescript-advanced-types
+      description: Generics, conditional, mapped and template literal types for strict TypeScript
   - id: frontend-design
     type: github
     def:
