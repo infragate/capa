@@ -170,6 +170,9 @@ function addProviderOwnedTopLevelNames(
 		names.add(topLevelName(p.instructions.filename));
 	if (p.instructions?.isolatedFilename)
 		names.add(topLevelName(p.instructions.isolatedFilename));
+	// A linked legacy file (CLAUDE.md) would hide the shadow's own instructions file.
+	if (p.instructions?.legacyFilename)
+		names.add(topLevelName(p.instructions.legacyFilename));
 	if (p.mcp?.configPath) names.add(topLevelName(p.mcp.configPath));
 	if (p.mcp?.defaultMcpFallbackPath)
 		names.add(topLevelName(p.mcp.defaultMcpFallbackPath));

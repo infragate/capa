@@ -11,7 +11,7 @@ import {
   isCharacterSanitizationEnabled,
   reportBlockedPhraseAndExit,
 } from '../../../shared/skill-security';
-import { getAllProviders } from '../../../shared/providers';
+import { getAllProviders, getProvider } from '../../../shared/providers';
 import { allIsolatedInstructionFilenames, computeInstructionLayout } from '../rules-placement';
 import { fetchRepoFile } from '../../../shared/repo-file';
 import { taskLog } from '../../ui';
@@ -410,6 +410,12 @@ export async function installAgentsFile(
     }
   }
   removeStaleIsolatedSnippets(projectPath, targetFiles);
+  for (const pid of providers) {
+    const { legacyFilename, legacyFilenameHint } = getProvider(pid)?.instructions ?? {};
+    if (legacyFilename && legacyFilenameHint && readMdFile(projectPath, legacyFilename).trim() !== '') {
+      taskLog(`  ⚠ ${legacyFilename} still has your own content. ${legacyFilenameHint}`);
+    }
+  }
   if (!updatedAny && !ctx.quiet) {
     taskLog(
       '  · Skipped agent instruction files (existing user-owned content, no capa markers)',
