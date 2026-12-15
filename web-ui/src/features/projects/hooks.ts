@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { projectsApi } from './api';
 import { subscribeProjectEvents } from './project-events';
 import type {
+  ApplyResult,
   ApplyStatus,
   CapabilitySection,
   ProjectDetail,
@@ -159,10 +160,40 @@ export function useApplyProject(projectId: string) {
 /** A saved credential can unblock tools that were waiting for it: validate them. */
 function applyAfterCredentials(qc: ReturnType<typeof useQueryClient>, projectId: string) {
   qc.invalidateQueries({ queryKey: ['variables', projectId] });
+  const key = ['apply-status', projectId];
   void projectsApi.apply(projectId).then(
-    () => qc.invalidateQueries({ queryKey: ['apply-status', projectId] }),
-    () => {},
+    () => qc.invalidateQueries({ queryKey: key }),
+    (err: unknown) => {
+      // The credential is saved; say that applying it didn't start (Retry is in the strip).
+      qc.setQueryData<ApplyStatus>(key, (prev) => ({
+        running: false,
+        queued: false,
+        pending: false,
+        ...prev,
+        last: applyStartFailed(err),
+      }));
+    },
   );
+}
+
+/** A local result for an apply the server never started. */
+export function applyStartFailed(err: unknown): ApplyResult {
+  const reason = err instanceof Error ? err.message : String(err);
+  return {
+    applyId: `not-started-${Date.now()}`,
+    ok: false,
+    completed: false,
+    added: 0,
+    failed: 0,
+    skipped: 0,
+    errors: [`Couldn't start applying the saved credentials: ${reason}`],
+    warnings: [],
+    notices: [],
+    needsCredentials: false,
+    missingVariables: [],
+    oauth2Servers: [],
+    finishedAt: Date.now(),
+  };
 }
 
 export function useVariables(projectId: string | null) {

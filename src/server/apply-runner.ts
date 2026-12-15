@@ -1,12 +1,17 @@
 import { readFileSync } from "fs";
 import { applyProject } from "../cli/commands/install-tasks/apply";
 import type { CapaDatabase } from "../db/database";
-import { parseCapabilitiesFile } from "../shared/capabilities";
+import { parseCapabilitiesText } from "../shared/capabilities";
+import {
+	unconfirmedSurface,
+	writeConfirmedFingerprint,
+} from "../shared/executable-surface";
 import { logger } from "../shared/logger";
 import { computeInstallFingerprint } from "../shared/install-fingerprint";
 import { detectCapabilitiesFile } from "../shared/paths";
 import { withProjectLock } from "../shared/project-lock";
 import type { Capabilities } from "../types/capabilities";
+import { CONFIRM_SURFACE_HEADER } from "./capabilities-route-helpers";
 import { matchRoute } from "./match-route";
 
 /** Sections whose change can add, remove or re-auth tools (D2). */
@@ -74,8 +79,29 @@ interface ProjectState {
 	last?: ApplyResult;
 	/** Authored capabilities the last completed apply ran with. */
 	lastCaps?: Capabilities;
-	/** Run OAuth detection and tool validation even if nothing changed (Apply / Retry). */
+	/**
+	 * Run OAuth detection and tool validation even if nothing changed: Apply /
+	 * Retry, or the last configure failed and has to succeed before it's skipped.
+	 */
 	forceConfigure?: boolean;
+	/** Credential state from the last configure; kept while configure is skipped. */
+	credentials?: Pick<
+		ApplyResult,
+		"needsCredentials" | "missingVariables" | "oauth2Servers"
+	>;
+}
+
+interface ConfigureResultShape {
+	needsCredentials?: boolean;
+	missingVariables?: string[];
+	oauth2Servers?: Array<{ serverId: string; isConnected: boolean }>;
+	toolValidation?: Array<{ success: boolean; pendingAuth?: boolean }>;
+}
+
+/** A configure that ran and validated every tool that isn't waiting on credentials. */
+function configureSucceeded(result: ConfigureResultShape | undefined): boolean {
+	if (!result) return false;
+	return (result.toolValidation ?? []).every((t) => t.success || t.pendingAuth);
 }
 
 let nextId = 0;
@@ -206,8 +232,20 @@ export class ApplyRunner {
 		if (!project) throw new Error("Project not found");
 		const file = await detectCapabilitiesFile(project.path);
 		if (!file) throw new Error("No capabilities file found in project");
+		// Check and apply the same bytes, so an edit landing in between can't
+		// slip an unconfirmed command through.
 		const capabilitiesText = readFileSync(file.path, "utf8");
-		const capabilities = await parseCapabilitiesFile(file.path, file.format);
+		const capabilities = parseCapabilitiesText(capabilitiesText, file.format);
+		const unconfirmed = unconfirmedSurface(projectId, capabilities);
+		if (unconfirmed) {
+			return emptyResult(applyId, {
+				completed: false,
+				errors: [
+					"The capabilities file runs commands that haven't been confirmed. Use Retry to review them.",
+				],
+				...st.credentials,
+			});
+		}
 		// applyProject rewrites `providers` with the resolved list.
 		const authored = structuredClone(capabilities);
 		const previous = st.lastCaps;
@@ -252,11 +290,23 @@ export class ApplyRunner {
 
 		const { ctx } = outcome;
 		if (outcome.completed) st.lastCaps = authored;
-		const configureResult = (ctx.configureResult ?? {}) as {
-			needsCredentials?: boolean;
-			missingVariables?: string[];
-			oauth2Servers?: Array<{ serverId: string; isConnected: boolean }>;
-		};
+		if (runConfigure) {
+			const configureResult = ctx.configureResult as
+				| ConfigureResultShape
+				| undefined;
+			// Keep probing on later saves until validation goes through.
+			if (!configureSucceeded(configureResult)) st.forceConfigure = true;
+			if (configureResult) {
+				st.credentials = {
+					needsCredentials: !!configureResult.needsCredentials,
+					missingVariables: configureResult.missingVariables ?? [],
+					oauth2Servers: (configureResult.oauth2Servers ?? []).map((s) => ({
+						serverId: s.serverId,
+						isConnected: s.isConnected,
+					})),
+				};
+			}
+		}
 		const errors = [...ctx.failures, ...ctx.errors];
 		if (outcome.error !== undefined) {
 			errors.push(
@@ -272,13 +322,9 @@ export class ApplyRunner {
 			skipped: ctx.skipped,
 			errors: [...new Set(errors)],
 			warnings: [...new Set(ctx.warnings)],
-			notices: noticesFor(previous, authored, ctx.capabilitiesToUse),
-			needsCredentials: !!configureResult.needsCredentials,
-			missingVariables: configureResult.missingVariables ?? [],
-			oauth2Servers: (configureResult.oauth2Servers ?? []).map((s) => ({
-				serverId: s.serverId,
-				isConnected: s.isConnected,
-			})),
+			notices: noticesFor(previous, authored, ctx.capabilitiesToUse, ctx.mcpConfigChanged),
+			// Skipping configure leaves the last known credential state standing.
+			...st.credentials,
 		});
 		return result;
 	}
@@ -292,8 +338,14 @@ function noticesFor(
 	previous: Capabilities | undefined,
 	authored: Capabilities,
 	merged: Capabilities,
+	mcpConfigChanged: string[] = [],
 ): string[] {
 	const notices: string[] = [];
+	if (mcpConfigChanged.length > 0) {
+		notices.push(
+			`Reload ${mcpConfigChanged.join(", ")} so it picks up the capa MCP server.`,
+		);
+	}
 	const exposure = merged.options?.toolExposure ?? "expose-all";
 	if (
 		exposure === "expose-all" &&
@@ -348,6 +400,7 @@ export async function dispatchApply(
 	db: CapaDatabase,
 	path: string,
 	method: string,
+	request?: Request,
 ): Promise<Response | null> {
 	const match = matchRoute(path, "/api/projects/:projectId/apply");
 	if (!match) return null;
@@ -357,6 +410,33 @@ export async function dispatchApply(
 		return Response.json({ error: "Project not found" }, { status: 404 });
 	}
 	if (method === "POST") {
+		// Same check as a save (D4): an apply never runs commands nobody confirmed.
+		const file = await detectCapabilitiesFile(project.path);
+		if (file) {
+			let unconfirmed: ReturnType<typeof unconfirmedSurface> = null;
+			try {
+				unconfirmed = unconfirmedSurface(
+					projectId,
+					parseCapabilitiesText(readFileSync(file.path, "utf8"), file.format),
+				);
+			} catch {
+				// An unparsable file fails in the apply itself, with the parse error.
+			}
+			if (unconfirmed) {
+				if (request?.headers.get(CONFIRM_SURFACE_HEADER) !== unconfirmed.fingerprint) {
+					return Response.json(
+						{
+							error: "This apply runs new commands. Confirm to continue.",
+							needsConfirmation: true,
+							fingerprint: unconfirmed.fingerprint,
+							surface: unconfirmed.surface,
+						},
+						{ status: 409 },
+					);
+				}
+				writeConfirmedFingerprint(projectId, unconfirmed.fingerprint);
+			}
+		}
 		return Response.json({
 			applyId: runner.schedule(projectId, { force: true }),
 		});

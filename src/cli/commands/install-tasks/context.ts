@@ -54,6 +54,8 @@ export interface InstallCtx {
   /** Configure implementation; the HTTP client for the running server when unset. */
   configure?: ConfigureFn;
   mcpUrl: string;
+  /** Providers (display names) whose MCP config this install wrote or changed. */
+  mcpConfigChanged?: string[];
   ruleBodies?: Map<string, string>;
   /** capa-owned provider settings before this install changed them (rollback on lockfile failure). */
   providerConfigBefore?: LockProviderConfigEntry[];

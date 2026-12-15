@@ -553,7 +553,7 @@ class CapaServer {
 		);
 		if (activity) return activity;
 
-		const apply = await dispatchApply(this.applyRunner, this.db, path, method);
+		const apply = await dispatchApply(this.applyRunner, this.db, path, method, request);
 		if (apply) return apply;
 
 		const configure = await dispatchConfigure(

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ArrowDown } from 'lucide-react';
@@ -39,12 +39,19 @@ export function ProjectDetailPage() {
   useProjectCapabilitiesLiveSync(projectId);
   const applyProject = useApplyProject(projectId ?? '');
   const applyAfterOAuth = applyProject.mutate;
+  // replaceState below doesn't clear the router's search params, so the effect
+  // can run again for the same callback: apply once per connection.
+  const appliedOAuth = useRef<string | null>(null);
 
   useEffect(() => {
     if (!projectId) return;
     if (oauthSuccess) {
       // The newly connected server's tools can validate now.
-      applyAfterOAuth();
+      const callback = `${projectId}:${connectedServer ?? ''}:${oauthSuccess}`;
+      if (appliedOAuth.current !== callback) {
+        appliedOAuth.current = callback;
+        applyAfterOAuth();
+      }
       setMessage({
         text: t('projects:oauth.connectedTo', { name: connectedServer || 'server' }),
         type: 'success',

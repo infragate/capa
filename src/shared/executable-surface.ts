@@ -253,3 +253,18 @@ export function writeConfirmedFingerprint(projectId: string, fingerprint: string
     // best-effort on platforms that don't support chmod
   }
 }
+
+/**
+ * What `capabilities` would run that the user hasn't confirmed for this
+ * project, or null when it runs nothing or exactly the confirmed surface.
+ */
+export function unconfirmedSurface(
+  projectId: string,
+  capabilities: Capabilities,
+): { fingerprint: string; surface: string; entries: ExecutableSurface } | null {
+  const surface = collectExecutableSurface(capabilities);
+  if (Object.values(surface).every((items) => items.length === 0)) return null;
+  const fingerprint = fingerprintExecutableSurface(surface);
+  if (readConfirmedFingerprint(projectId) === fingerprint) return null;
+  return { fingerprint, surface: formatExecutableSurface(surface), entries: surface };
+}

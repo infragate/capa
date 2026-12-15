@@ -6,8 +6,8 @@ import {
 	collectExecutableSurface,
 	type ExecutableSurface,
 	fingerprintExecutableSurface,
-	formatExecutableSurface,
 	readConfirmedFingerprint,
+	unconfirmedSurface,
 	writeConfirmedFingerprint,
 } from "../shared/executable-surface";
 import { detectCapabilitiesFile } from "../shared/paths";
@@ -93,15 +93,12 @@ export async function checkExecutableSurface(
 	guard: { before: string; confirm: string | null },
 	format: CapabilitiesFormat,
 ): Promise<{ fingerprint: string; surface: string } | null> {
-	const surface = collectExecutableSurface(next);
-	const fingerprint = fingerprintExecutableSurface(surface);
-	const entries = surfaceEntries(surface);
-	// Nothing to run: nothing to confirm.
-	if (entries.size === 0) return null;
-	const confirmed = readConfirmedFingerprint(projectId);
-	if (confirmed === fingerprint) return null;
+	const unconfirmed = unconfirmedSurface(projectId, next);
+	if (!unconfirmed) return null;
+	const { fingerprint, surface, entries } = unconfirmed;
 
 	let noNewEntries = false;
+	const confirmed = readConfirmedFingerprint(projectId);
 	if (confirmed) {
 		try {
 			const before = collectExecutableSurface(
@@ -109,7 +106,7 @@ export async function checkExecutableSurface(
 			);
 			if (fingerprintExecutableSurface(before) === confirmed) {
 				const known = surfaceEntries(before);
-				noNewEntries = [...entries].every((e) => known.has(e));
+				noNewEntries = [...surfaceEntries(entries)].every((e) => known.has(e));
 			}
 		} catch {
 			// An unparsable previous file confirms nothing.
@@ -119,7 +116,7 @@ export async function checkExecutableSurface(
 		writeConfirmedFingerprint(projectId, fingerprint);
 		return null;
 	}
-	return { fingerprint, surface: formatExecutableSurface(surface) };
+	return { fingerprint, surface };
 }
 
 export async function resolveCapabilitiesFile(projectPath: string): Promise<{

@@ -8,6 +8,13 @@ import { LockfileBuilder, saveLockfile } from "../../shared/lockfile";
 import type { Lockfile } from "../../types/lockfile";
 import type { Capabilities } from "../../types/capabilities";
 import { type ApplyResult, ApplyRunner, dispatchApply } from "../apply-runner";
+import { CONFIRM_SURFACE_HEADER } from "../capabilities-route-helpers";
+import { parseCapabilitiesText } from "../../shared/capabilities";
+import {
+	collectExecutableSurface,
+	fingerprintExecutableSurface,
+	writeConfirmedFingerprint,
+} from "../../shared/executable-surface";
 
 const PROJECT_ID = "apply-runner-test";
 
@@ -51,6 +58,7 @@ describe("ApplyRunner (Web UI saves applied to the project, #375)", () => {
 	let db: CapaDatabase;
 	let events: Array<{ event: string; data: any }>;
 	let configureCalls: Capabilities[];
+	let configureReply: () => Record<string, unknown>;
 	const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
 
 	function runner(apply?: ConstructorParameters<typeof ApplyRunner>[0]["apply"]) {
@@ -59,7 +67,7 @@ describe("ApplyRunner (Web UI saves applied to the project, #375)", () => {
 			serverUrl: () => "http://127.0.0.1:5912",
 			configure: async (_id, caps) => {
 				configureCalls.push(caps);
-				return { success: true, needsCredentials: false, toolValidation: [] };
+				return configureReply();
 			},
 			emit: (_id, event, data) => events.push({ event, data }),
 			apply,
@@ -80,7 +88,14 @@ describe("ApplyRunner (Web UI saves applied to the project, #375)", () => {
 		db.upsertProject({ id: PROJECT_ID, path: projectPath });
 		events = [];
 		configureCalls = [];
+		configureReply = () => ({ success: true, needsCredentials: false, toolValidation: [] });
 	});
+
+	/** Confirm what the file would run, as the UI dialog or `capa install` does. */
+	function confirmSurface(yaml: string) {
+		const surface = collectExecutableSurface(parseCapabilitiesText(yaml, "yaml"));
+		writeConfirmedFingerprint(PROJECT_ID, fingerprintExecutableSurface(surface));
+	}
 
 	afterEach(() => {
 		db.close();
@@ -96,7 +111,9 @@ describe("ApplyRunner (Web UI saves applied to the project, #375)", () => {
 	});
 
 	it("materializes a saved skill and server in the real project tree", async () => {
-		writeFileSync(join(projectPath, "capabilities.yaml"), capsYaml({ skill: "Hello there.", server: true }));
+		const yaml = capsYaml({ skill: "Hello there.", server: true });
+		writeFileSync(join(projectPath, "capabilities.yaml"), yaml);
+		confirmSurface(yaml);
 		const r = runner();
 		const applyId = r.schedule(PROJECT_ID);
 		await r.whenIdle(PROJECT_ID);
@@ -114,6 +131,8 @@ describe("ApplyRunner (Web UI saves applied to the project, #375)", () => {
 		expect(configureCalls).toHaveLength(1);
 		expect(configureCalls[0].providers).toEqual(["cursor"]);
 		expect(events.some((e) => e.event === "apply-progress")).toBe(true);
+		// The editor has to reload to see the new capa MCP entry.
+		expect(result.notices.join(" ")).toContain("Reload Cursor");
 		// Recorded for `capa status`, so the project no longer shows as pending.
 		const res = await dispatchApply(r, db, `/api/projects/${PROJECT_ID}/apply`, "GET");
 		expect((await res!.json()).pending).toBe(false);
@@ -246,5 +265,84 @@ describe("ApplyRunner (Web UI saves applied to the project, #375)", () => {
 		writeFileSync(file, capsYaml({ skill: "Edited by hand." }));
 		const res = await dispatchApply(r, db, `/api/projects/${PROJECT_ID}/apply`, "GET");
 		expect((await res!.json()).pending).toBe(true);
+	});
+	it("refuses to apply commands nobody confirmed", async () => {
+		writeFileSync(join(projectPath, "capabilities.yaml"), capsYaml({ server: true }));
+		const r = runner();
+		r.schedule(PROJECT_ID);
+		await r.whenIdle(PROJECT_ID);
+		expect(done()[0]).toMatchObject({ ok: false, completed: false });
+		expect(done()[0].errors[0]).toContain("haven't been confirmed");
+		expect(existsSync(join(projectPath, ".cursor"))).toBe(false);
+		expect(configureCalls).toHaveLength(0);
+	});
+
+	it("asks for confirmation on Apply / Retry before running new commands", async () => {
+		writeFileSync(join(projectPath, "capabilities.yaml"), capsYaml({ server: true }));
+		const r = runner();
+		const url = `/api/projects/${PROJECT_ID}/apply`;
+		const refused = await dispatchApply(r, db, url, "POST", new Request(`http://x${url}`, { method: "POST" }));
+		expect(refused!.status).toBe(409);
+		const body = await refused!.json();
+		expect(body.needsConfirmation).toBe(true);
+		expect(body.surface).toContain("echo.js");
+		expect(r.status(PROJECT_ID).running).toBe(false);
+
+		const ok = await dispatchApply(
+			r,
+			db,
+			url,
+			"POST",
+			new Request(`http://x${url}`, {
+				method: "POST",
+				headers: { [CONFIRM_SURFACE_HEADER]: body.fingerprint },
+			}),
+		);
+		expect(ok!.status).toBe(200);
+		await r.whenIdle(PROJECT_ID);
+		expect(done()[0].errors).toEqual([]);
+	});
+
+	it("keeps validating on later saves until a failed validation passes", async () => {
+		const file = join(projectPath, "capabilities.yaml");
+		writeFileSync(file, capsYaml({ skill: "One." }));
+		configureReply = () => ({ success: true, toolValidation: [{ toolId: "t", success: false }] });
+		const r = runner();
+		r.schedule(PROJECT_ID);
+		await r.whenIdle(PROJECT_ID);
+		expect(configureCalls).toHaveLength(1);
+
+		// Only a skill changes, but the last validation failed: probe again.
+		configureReply = () => ({ success: true, toolValidation: [{ toolId: "t", success: true }] });
+		writeFileSync(file, capsYaml({ skill: "Two." }));
+		r.schedule(PROJECT_ID);
+		await r.whenIdle(PROJECT_ID);
+		expect(configureCalls).toHaveLength(2);
+
+		// Now it passed, so a skill-only save skips it.
+		writeFileSync(file, capsYaml({ skill: "Three." }));
+		r.schedule(PROJECT_ID);
+		await r.whenIdle(PROJECT_ID);
+		expect(configureCalls).toHaveLength(2);
+	});
+
+	it("keeps reporting missing credentials when a later save skips configure", async () => {
+		const file = join(projectPath, "capabilities.yaml");
+		writeFileSync(file, capsYaml({ skill: "One." }));
+		configureReply = () => ({
+			success: false,
+			needsCredentials: true,
+			missingVariables: ["ApiToken"],
+			oauth2Servers: [],
+			toolValidation: [],
+		});
+		const r = runner();
+		r.schedule(PROJECT_ID);
+		await r.whenIdle(PROJECT_ID);
+		writeFileSync(file, capsYaml({ skill: "Two." }));
+		r.schedule(PROJECT_ID);
+		await r.whenIdle(PROJECT_ID);
+		expect(configureCalls).toHaveLength(1);
+		expect(done()[1]).toMatchObject({ needsCredentials: true, missingVariables: ["ApiToken"] });
 	});
 });

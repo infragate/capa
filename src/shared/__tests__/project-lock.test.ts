@@ -87,17 +87,54 @@ describe("withProjectLock", () => {
 
 	it("reclaims a lock whose process is gone", async () => {
 		// A pid far above any real one on macOS, Linux or Windows.
-		plantLock({ pid: 2_000_000_000, by: "cli", startedAt: Date.now() });
+		plantLock({ pid: 2_000_000_000, by: "cli", startedAt: Date.now(), token: "dead" });
 		expect(await withProjectLock("p1", "server", async () => "ran", { waitMs: 0 })).toBe("ran");
 	});
 
-	it("reclaims a lock older than ten minutes even if its process is alive", async () => {
-		plantLock({ pid: process.pid, by: "cli", startedAt: Date.now() - 11 * 60 * 1000 });
-		expect(await withProjectLock("p1", "server", async () => "ran", { waitMs: 0 })).toBe("ran");
+	it("keeps a live holder's lock however long it has run", async () => {
+		plantLock({
+			pid: process.pid,
+			by: "cli",
+			startedAt: Date.now() - 60 * 60 * 1000,
+			token: "old-but-alive",
+		});
+		await expect(
+			withProjectLock("p1", "server", async () => "ran", { waitMs: 50 }),
+		).rejects.toBeInstanceOf(ProjectLockTimeoutError);
+	});
+
+	it("lets only one of two waiters through when both find the same stale lock", async () => {
+		plantLock({ pid: 2_000_000_000, by: "cli", startedAt: 0, token: "dead" });
+		let inside = 0;
+		let maxInside = 0;
+		const work = async () => {
+			inside++;
+			maxInside = Math.max(maxInside, inside);
+			await new Promise((r) => setTimeout(r, 50));
+			inside--;
+		};
+		await Promise.all([
+			withProjectLock("p1", "cli", work, { waitMs: 5_000 }),
+			withProjectLock("p1", "server", work, { waitMs: 5_000 }),
+		]);
+		expect(maxInside).toBe(1);
+	});
+
+	it("never removes a lock that replaced its own", async () => {
+		await withProjectLock(
+			"p1",
+			"cli",
+			async () => {
+				// Someone else's lock now sits at the path.
+				plantLock({ pid: process.pid, by: "server", startedAt: Date.now(), token: "theirs" });
+			},
+			{ waitMs: 0 },
+		);
+		expect(existsSync(projectLockPath("p1"))).toBe(true);
 	});
 
 	it("gives up after waitMs and names who holds it", async () => {
-		plantLock({ pid: process.pid, by: "server", startedAt: Date.now() });
+		plantLock({ pid: process.pid, by: "server", startedAt: Date.now(), token: "live" });
 		const err = await withProjectLock("p1", "cli", async () => "ran", { waitMs: 50 }).catch(
 			(e) => e,
 		);
