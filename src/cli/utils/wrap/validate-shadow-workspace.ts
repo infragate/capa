@@ -1,4 +1,5 @@
-import { existsSync, lstatSync, rmSync } from 'fs';
+import { existsSync, lstatSync, readFileSync, rmSync } from 'fs';
+import { fileHasCapaInstructionsMarkers } from '../agents-file/snippets';
 import { join, resolve } from 'path';
 import { LOCKFILE_NAME } from '../../../shared/lockfile';
 import { collectProviderInstallRelativePaths } from '../../../shared/install-path-guard';
@@ -57,6 +58,16 @@ export function validateAndRepairShadowWorkspace(
   const realRoot = resolve(realProjectPath);
   const repaired: string[] = [];
   let needsReinstall = false;
+
+  // A shadow from before a provider moved files (CLAUDE.md -> AGENTS.md) can keep
+  // capa's old blocks in the legacy file, which Claude Code reads instead.
+  for (const raw of providerIds) {
+    const legacy = getProvider(resolveProviderId(raw) ?? raw)?.instructions?.legacyFilename;
+    const legacyPath = legacy ? join(wsRoot, legacy) : '';
+    if (legacyPath && existsSync(legacyPath) && fileHasCapaInstructionsMarkers(readFileSync(legacyPath, 'utf8'))) {
+      needsReinstall = true;
+    }
+  }
 
   // Root locks are private even when a nested config directory is linked.
   try {

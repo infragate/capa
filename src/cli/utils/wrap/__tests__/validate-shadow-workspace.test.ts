@@ -81,4 +81,14 @@ describe('validateAndRepairShadowWorkspace', () => {
     expect(result.needsReinstall).toBe(false);
     expect(lstatSync(join(wsDir, '.cursor')).isSymbolicLink()).toBe(false);
   });
+
+  it('reinstalls a claude-code shadow that still has capa blocks in CLAUDE.md', () => {
+    mkdirSync(join(wsDir, '.claude'));
+    writeFileSync(join(wsDir, '.mcp.json'), '{}');
+    writeFileSync(join(wsDir, 'AGENTS.md'), '# agents');
+    writeFileSync(join(wsDir, 'CLAUDE.md'), '<!-- capa:start:old -->\nOld.\n<!-- capa:end:old -->\n');
+    expect(validateAndRepairShadowWorkspace(realDir, wsDir, ['claude-code']).needsReinstall).toBe(true);
+    rmSync(join(wsDir, 'CLAUDE.md'));
+    expect(validateAndRepairShadowWorkspace(realDir, wsDir, ['claude-code']).needsReinstall).toBe(false);
+  });
 });
