@@ -29,6 +29,16 @@ it('reloads when the first config appears after watching an empty project', asyn
   await until(() => changed.length === 1);
 });
 
+it('polls for the first config when the directory event is lost', async () => {
+  const watch = spyOn(filesystem, 'watch').mockImplementation((() =>
+    Object.assign(new EventEmitter(), { close: () => {} })) as never);
+  try {
+    await watcher.watchProject('p', root);
+    writeFileSync(join(root, 'capabilities.yaml'), 'providers: []');
+    await until(() => changed.length === 1);
+  } finally { watch.mockRestore(); }
+});
+
 it('discovers nested folders created while the winning root config stays unchanged', async () => {
   const rootConfig = join(root, 'capabilities.yaml');
   writeFileSync(rootConfig, 'providers: []');
