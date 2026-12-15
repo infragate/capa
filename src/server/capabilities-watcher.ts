@@ -3,6 +3,7 @@ import { basename, dirname, join, resolve } from "path";
 import {
 	detectCapabilitiesFile,
 	listCapabilitiesCandidates,
+	listExistingCapabilitiesCandidatesSync,
 } from "../shared/paths";
 
 const DEBOUNCE_MS = 400;
@@ -27,7 +28,10 @@ type ProjectWatch = {
 	stopped: boolean;
 };
 
-/** Directory events discover candidates; the backup poll only inspects the active file. */
+/**
+ * Directory events discover candidates; the backup poll inspects the active file,
+ * or checks for a first config when none exists yet (a dropped event would miss it).
+ */
 export class CapabilitiesFileWatcher {
 	private projects = new Map<string, ProjectWatch>();
 	constructor(
@@ -114,8 +118,13 @@ export class CapabilitiesFileWatcher {
 	}
 
 	private poll(projectId: string, state: ProjectWatch): void {
-		if (state.stopped || !state.file) return;
+		if (state.stopped) return;
 		try {
+			if (!state.file) {
+				if (listExistingCapabilitiesCandidatesSync(state.root).length > 0)
+					this.schedule(projectId, state, true);
+				return;
+			}
 			const next = this.mtime(state.file);
 			if (next === undefined) this.schedule(projectId, state, true);
 			else if (next !== state.mtime) this.schedule(projectId, state, false);
