@@ -1,0 +1,22 @@
+version: 1
+generator: capa@2.2.4-dev.242+efca9d9-dirty
+generatedAt: '2026-12-15T22:46:57.429Z'
+skills:
+  - id: frontend-design
+    source: github
+    repo: anthropics/skills
+    skillName: frontend-design
+    requestedVersion: null
+    requestedRef: null
+    resolvedRef: c82f95bc9d46711013adb11f692bcd915f559ce0
+    resolvedVersion: null
+  - id: skill-creator
+    source: github
+    repo: anthropics/skills
+    skillName: skill-creator
+    requestedVersion: null
+    requestedRef: null
+    resolvedRef: c82f95bc9d46711013adb11f692bcd915f559ce0
+    resolvedVersion: null
+plugins: []
+hooks: []
