@@ -21,6 +21,12 @@ describe('withStartFailure', () => {
     expect(withStartFailure(running, 'a', new Error('offline'))).toBe(running);
   });
 
+  it('shows the later of two overlapping failures', () => {
+    const first = withStartFailure(status('a'), 'a', new Error('first'));
+    const second = withStartFailure(first, 'a', new Error('second'));
+    expect(JSON.stringify(second.last)).toContain('second');
+  });
+
   it('records the failure when there was no status yet', () => {
     expect(withStartFailure(undefined, undefined, new Error('offline')).last?.ok).toBe(false);
   });

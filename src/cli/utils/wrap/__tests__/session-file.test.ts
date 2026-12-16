@@ -103,3 +103,37 @@ describe('wrap session file across processes', () => {
     }
   }, 30_000);
 });
+
+describe('wrap session file lock', () => {
+  const entry = (dir: string) => ({ pid: process.pid, realProjectPath: dir, workspacePath: dir });
+
+  it('takes over a lock whose owner process is gone', async () => {
+    const { writeWrapSession, readWrapSessions, wrapSessionPath } = await import('../session-file');
+    const dir = mkdtempSync(join(tmpdir(), 'capa-wrap-lock-dead-'));
+    try {
+      const lock = `${wrapSessionPath(dir)}.lock`;
+      writeFileSync(lock, '999999:crashed');
+      const started = Date.now();
+      expect(writeWrapSession(dir, entry(dir))).toBe(true);
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(readWrapSessions(dir)).toHaveLength(1);
+      expect(existsSync(lock)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('never removes a lock a live process holds', async () => {
+    const { writeWrapSession, readWrapSessions, wrapSessionPath } = await import('../session-file');
+    const dir = mkdtempSync(join(tmpdir(), 'capa-wrap-lock-live-'));
+    try {
+      const lock = `${wrapSessionPath(dir)}.lock`;
+      writeFileSync(lock, `${process.pid}:someone-else`);
+      expect(writeWrapSession(dir, entry(dir))).toBe(true);
+      expect(readWrapSessions(dir)).toHaveLength(1);
+      expect(readFileSync(lock, 'utf8')).toBe(`${process.pid}:someone-else`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 10_000);
+});
