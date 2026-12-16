@@ -110,6 +110,37 @@ describe("ApplyRunner (Web UI saves applied to the project, #375)", () => {
 		} catch {}
 	});
 
+	it("writes nothing into a project used only through capa wrap, but still validates", async () => {
+		const yaml = capsYaml({ skill: "Hello there." });
+		writeFileSync(join(projectPath, "capabilities.yaml"), yaml);
+		confirmSurface(yaml);
+		const r = new ApplyRunner({
+			db,
+			serverUrl: () => "http://127.0.0.1:5912",
+			configure: async (_id, caps) => {
+				configureCalls.push(caps);
+				return configureReply();
+			},
+			emit: (_id, event, data) => events.push({ event, data }),
+			hasWrapWorkspaces: async () => true,
+		});
+		r.schedule(PROJECT_ID, { force: true });
+		await r.whenIdle(PROJECT_ID);
+
+		const [result] = done();
+		expect(result.errors).toEqual([]);
+		expect(result.ok).toBe(true);
+		expect(existsSync(join(projectPath, ".cursor"))).toBe(false);
+		expect(configureCalls).toHaveLength(1);
+		expect(result.notices.join(" ")).toContain("capa wrap");
+
+		// Once capa has installed into the real tree, applies write there again.
+		db.addManagedFile(PROJECT_ID, join(projectPath, ".cursor", "skills", "old"));
+		r.schedule(PROJECT_ID, { force: true });
+		await r.whenIdle(PROJECT_ID);
+		expect(existsSync(join(projectPath, ".cursor", "skills", "greeter", "SKILL.md"))).toBe(true);
+	});
+
 	it("materializes a saved skill and server in the real project tree", async () => {
 		const yaml = capsYaml({ skill: "Hello there.", server: true });
 		writeFileSync(join(projectPath, "capabilities.yaml"), yaml);
