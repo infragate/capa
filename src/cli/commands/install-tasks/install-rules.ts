@@ -13,7 +13,8 @@ import {
   getAllowedCharacters,
   isBlockedPhrasesEnabled,
   isCharacterSanitizationEnabled,
-  reportBlockedPhraseAndExit,
+  throwBlockedPhrase,
+  BlockedPhraseError,
 } from '../../../shared/skill-security';
 import type { InstallCtx } from './context';
 import { getRepoSnapshot } from './helpers/repo-snapshot';
@@ -109,7 +110,7 @@ export function installRulesTask(): Task<InstallCtx> {
             const blockedPhrases = loadBlockedPhrases(security, ctx.capabilitiesFile.path);
             const check = checkBlockedPhrases(body, blockedPhrases);
             if (check.blocked) {
-              reportBlockedPhraseAndExit(rule.id, `rule:${rule.id}`, check.phrase!);
+              throwBlockedPhrase(rule.id, `rule:${rule.id}`, check.phrase!);
             }
           }
           if (isCharacterSanitizationEnabled(security)) {
@@ -121,6 +122,7 @@ export function installRulesTask(): Task<InstallCtx> {
           ctx.ruleBodies.set(rule.id, body);
           installedRules.push(rule);
         } catch (err: unknown) {
+          if (err instanceof BlockedPhraseError) throw err;
           const message = err instanceof Error ? err.message : String(err);
           recordInstallFailure(ctx, `Rule "${rule.id}" failed: ${message}`);
         }

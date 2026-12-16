@@ -1,4 +1,11 @@
 import { logger } from "../shared/logger";
+import {
+	RemoteUrlPolicyError,
+	assertPublicHttpsUrl,
+	fetchCheckingRedirects,
+	isPrivateHost,
+	sameOriginOrPublicHttps,
+} from "../shared/safe-remote-url";
 import { shouldSkipTlsVerify } from "../shared/tls-skip-verify";
 import type {
 	OAuth2Config,
@@ -13,6 +20,26 @@ function tlsFetchOptions(tlsSkipVerify?: boolean): object {
 	return tlsSkipVerify ? { tls: { rejectUnauthorized: false } } : {};
 }
 
+type UrlCheck = (url: string) => Promise<unknown>;
+
+/**
+ * Check for URLs an MCP server hands us during discovery (metadata, token and
+ * registration endpoints). They must be public https, so a hostile server
+ * can't point capa at loopback, the LAN or cloud metadata. Only a server that
+ * is itself private (localhost, intranet) may keep its discovery there; a
+ * public host over plain http, or one DNS can't resolve, gets the strict check.
+ */
+export async function discoveryUrlCheck(serverUrl: string): Promise<UrlCheck> {
+	if (!(await isPrivateHost(new URL(serverUrl).hostname))) {
+		return assertPublicHttpsUrl;
+	}
+	return async (url) => {
+		if (!/^https?:$/.test(new URL(url).protocol)) {
+			throw new RemoteUrlPolicyError(`Only http(s) URLs are allowed: ${url}`);
+		}
+	};
+}
+
 /**
  * Fetch protected resource metadata (RFC 9728)
  * Default path: /.well-known/oauth-protected-resource
@@ -20,12 +47,17 @@ function tlsFetchOptions(tlsSkipVerify?: boolean): object {
 export async function fetchProtectedResourceMetadata(
 	url: string,
 	tlsSkipVerify?: boolean,
+	check: UrlCheck = sameOriginOrPublicHttps(url),
 ): Promise<ProtectedResourceMetadata | null> {
 	try {
-		const response = await fetch(url, {
-			signal: AbortSignal.timeout(OAUTH_DETECT_TIMEOUT_MS),
-			...tlsFetchOptions(tlsSkipVerify),
-		} as RequestInit);
+		const response = await fetchCheckingRedirects(
+			url,
+			{
+				signal: AbortSignal.timeout(OAUTH_DETECT_TIMEOUT_MS),
+				...tlsFetchOptions(tlsSkipVerify),
+			} as RequestInit,
+			check,
+		);
 		if (!response.ok) {
 			return null;
 		}
@@ -59,15 +91,20 @@ export async function fetchAuthServerMetadata(
 	authServerUrl: string,
 	tlsSkipVerify?: boolean,
 	log = logger.child("OAuth2Discovery"),
+	check?: UrlCheck,
 ): Promise<OAuth2Metadata | null> {
 	try {
 		const wellKnownUrl = buildOAuthAuthorizationServerMetadataUrl(authServerUrl);
 
 		log.debug(`Fetching OAuth metadata from: ${wellKnownUrl}`);
-		const response = await fetch(wellKnownUrl, {
-			signal: AbortSignal.timeout(OAUTH_DETECT_TIMEOUT_MS),
-			...tlsFetchOptions(tlsSkipVerify),
-		} as RequestInit);
+		const response = await fetchCheckingRedirects(
+			wellKnownUrl,
+			{
+				signal: AbortSignal.timeout(OAUTH_DETECT_TIMEOUT_MS),
+				...tlsFetchOptions(tlsSkipVerify),
+			} as RequestInit,
+			check ?? sameOriginOrPublicHttps(wellKnownUrl),
+		);
 		if (!response.ok) {
 			log.warn(`OAuth metadata fetch failed: ${response.status}`);
 			return null;
@@ -187,7 +224,8 @@ export async function detectOAuth2Requirement(
 	try {
 		log.info(`Detecting OAuth2 requirement for: ${serverUrl}`);
 
-		const response = await fetch(serverUrl, {
+		const check = await discoveryUrlCheck(serverUrl);
+		const response = await fetchCheckingRedirects(serverUrl, {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
@@ -204,7 +242,11 @@ export async function detectOAuth2Requirement(
 			}),
 			signal: AbortSignal.timeout(OAUTH_DETECT_TIMEOUT_MS),
 			...tlsFetchOptions(tlsSkipVerify),
-		} as RequestInit);
+		} as RequestInit, async (url: string) => {
+			// Same origin is the server itself; elsewhere follows the discovery policy
+			// (any http(s) for a private server, public https otherwise).
+			if (new URL(url).origin !== new URL(serverUrl).origin) await check(url);
+		});
 
 		// Only a successful unauthenticated initialize proves OAuth is absent.
 		// 401 continues discovery. Other 4xx/3xx/5xx are protocol, gateway, or
@@ -247,6 +289,7 @@ export async function detectOAuth2Requirement(
 				resourceMetadata = await fetchProtectedResourceMetadata(
 					resourceMetadataUrl,
 					tlsSkipVerify,
+					check,
 				);
 			}
 			if (!resourceMetadata) {
@@ -258,6 +301,7 @@ export async function detectOAuth2Requirement(
 					resourceMetadata = await fetchProtectedResourceMetadata(
 						resourceMetadataUrl,
 						tlsSkipVerify,
+						check,
 					);
 				}
 				if (!resourceMetadata) {
@@ -266,6 +310,7 @@ export async function detectOAuth2Requirement(
 					resourceMetadata = await fetchProtectedResourceMetadata(
 						resourceMetadataUrl,
 						tlsSkipVerify,
+						check,
 					);
 				}
 			}
@@ -284,6 +329,7 @@ export async function detectOAuth2Requirement(
 						authServerUrl,
 						tlsSkipVerify,
 						log,
+						check,
 					);
 					if (!candidate) continue;
 					const rejection = authServerMetadataRejection(candidate);
@@ -301,13 +347,19 @@ export async function detectOAuth2Requirement(
 					baseUrl,
 					tlsSkipVerify,
 					log,
+					check,
 				);
 			}
 		} else {
 			log.debug(
 				"401 but no WWW-Authenticate header; trying /.well-known/oauth-authorization-server",
 			);
-			authMetadata = await fetchAuthServerMetadata(baseUrl, tlsSkipVerify, log);
+			authMetadata = await fetchAuthServerMetadata(
+				baseUrl,
+				tlsSkipVerify,
+				log,
+				check,
+			);
 		}
 
 		if (!authMetadata) {
@@ -323,6 +375,21 @@ export async function detectOAuth2Requirement(
 				status: OAuth2DetectionStatus.INCONCLUSIVE,
 				reason: rejection,
 			};
+		}
+
+		// capa POSTs to these itself (token exchange, refresh, registration).
+		for (const endpoint of [
+			authMetadata.token_endpoint,
+			authMetadata.registration_endpoint,
+		]) {
+			if (!endpoint) continue;
+			try {
+				await check(endpoint);
+			} catch (error: any) {
+				const reason = `Auth server endpoint not allowed: ${error?.message ?? endpoint}`;
+				log.warn(reason);
+				return { status: OAuth2DetectionStatus.INCONCLUSIVE, reason };
+			}
 		}
 
 		const scope = resolveOAuthScope({

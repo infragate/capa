@@ -16,5 +16,6 @@ try {
 export const home = homedir();
 export const configHome = _xdgConfig ?? join(home, ".config");
 export const codexHome = process.env.CODEX_HOME?.trim() || join(home, ".codex");
+export const grokHome = process.env.GROK_HOME?.trim() || join(home, ".grok");
 export const claudeHome =
 	process.env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");

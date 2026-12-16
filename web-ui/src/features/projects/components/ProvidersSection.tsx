@@ -1,15 +1,38 @@
 import { useTranslation } from 'react-i18next';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Cpu, Plus, X } from 'lucide-react';
-import type { CSSProperties } from 'react';
-import { getServerHue } from '../../../lib/utils';
 import { errMessage } from '../../../lib/errors';
-import { PROVIDER_DISPLAY_NAMES, getProviderDisplayName } from '../../../lib/providers';
+import {
+  PROVIDER_DISPLAY_NAMES,
+  getProviderBrand,
+  getProviderDisplayName,
+  providerBrandStyle,
+  providerIconUrl,
+} from '../../../lib/providers';
 import { usePutProviders } from '../hooks';
 
 interface ProvidersSectionProps {
   providers: string[];
   projectId: string;
+}
+
+/**
+ * Brand logo: multicolor ones as shipped, single-color ones tinted with the brand color.
+ * Unbranded providers get a neutral chip icon.
+ */
+function ProviderIcon({ id, size }: { id: string; size: number }) {
+  const brand = getProviderBrand(id);
+  if (!brand) return <Cpu size={size} className="shrink-0 text-text-secondary" aria-hidden />;
+  if (brand.multicolor) {
+    return <img src={providerIconUrl(brand)} width={size} height={size} alt="" className="shrink-0 object-contain" />;
+  }
+  return (
+    <span
+      className="provider-icon"
+      style={{ ...providerBrandStyle(id), width: size, height: size }}
+      aria-hidden
+    />
+  );
 }
 
 export function ProvidersSection({ providers, projectId }: ProvidersSectionProps) {
@@ -48,8 +71,9 @@ export function ProvidersSection({ providers, projectId }: ProvidersSectionProps
                 <DropdownMenu.Item
                   key={id}
                   onSelect={() => putMut.mutate([...providers, id])}
-                  className="flex w-full px-3 py-2 text-left text-xs text-text-primary outline-none hover:bg-hover-bg data-[highlighted]:bg-hover-bg cursor-pointer"
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-text-primary outline-none hover:bg-hover-bg data-[highlighted]:bg-hover-bg cursor-pointer"
                 >
+                  <ProviderIcon id={id} size={12} />
                   {getProviderDisplayName(id)}
                 </DropdownMenu.Item>
               ))}
@@ -62,16 +86,14 @@ export function ProvidersSection({ providers, projectId }: ProvidersSectionProps
       ) : (
         <div className="flex flex-wrap gap-2">
           {providers.map((provider) => {
-            const hue = getServerHue(provider);
-            const style = { '--badge-hue': hue } as CSSProperties;
             return (
               <span
                 key={provider}
-                className="server-badge inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium leading-none"
-                style={style}
+                className="provider-badge inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-medium leading-none"
+                style={providerBrandStyle(provider)}
               >
-                <Cpu size={10} className="shrink-0" />
-                {provider}
+                <ProviderIcon id={provider} size={12} />
+                {getProviderDisplayName(provider)}
                 <button
                   type="button"
                   disabled={putMut.isPending}

@@ -113,3 +113,72 @@ describe('runTasks (--headless)', () => {
     expect(output).not.toContain(ERASE_SPINNER_LINES);
   });
 });
+
+describe('runTasks with a reporter (server applies)', () => {
+  it('reports to the reporter, not stdout, and continues past a failure', async () => {
+    const seen: string[] = [];
+    const errors: string[] = [];
+    const output = await captureStdio(async () => {
+      await runTasks(
+        [
+          {
+            title: 'Step one',
+            task: async (_ctx, task) => {
+              task.output = 'halfway';
+            },
+          },
+          {
+            title: 'Step two',
+            task: async () => {
+              throw new Error('nope');
+            },
+          },
+          { title: 'Step three', task: async (_ctx, task) => task.skip('nothing to do') },
+        ],
+        {
+          exitOnError: false,
+          onError: (title) => errors.push(title),
+          reporter: {
+            start: (t) => seen.push(`start:${t}`),
+            output: (t, o) => seen.push(`output:${t}:${o}`),
+            end: (t, status) => seen.push(`end:${t}:${status}`),
+          },
+        },
+      );
+    });
+    expect(seen).toEqual([
+      'start:Step one',
+      'output:Step one:halfway',
+      'end:Step one:done',
+      'start:Step two',
+      'end:Step two:failed',
+      'start:Step three',
+      'end:Step three:skipped',
+    ]);
+    expect(errors).toEqual(['Step two']);
+    expect(output).toBe('');
+  });
+
+  it('stops on an isFatal error even when exitOnError is false', async () => {
+    let ranAfter = false;
+    await expect(
+      runTasks(
+        [
+          {
+            title: 'Blocked',
+            task: async () => {
+              throw new RangeError('fatal');
+            },
+          },
+          { title: 'After', task: async () => (ranAfter = true) },
+        ],
+        {
+          exitOnError: false,
+          isFatal: (err) => err instanceof RangeError,
+          reporter: { start() {}, output() {}, end() {} },
+        },
+      ),
+    ).rejects.toThrow('fatal');
+    expect(ranAfter).toBe(false);
+  });
+});

@@ -78,6 +78,43 @@ function isBlockedIpv6(ip: string): boolean {
 	return false;
 }
 
+/**
+ * Names reserved for private or test use: they never resolve on the public
+ * internet (RFC 6761, RFC 2606, ICANN `.internal`, RFC 8375 `home.arpa`).
+ */
+const PRIVATE_USE_SUFFIXES = [
+	".test",
+	".example",
+	".invalid",
+	".local",
+	".internal",
+	".home.arpa",
+];
+
+/**
+ * True only when `host` is positively private: a private/loopback literal, a
+ * private-use name, or a name whose every address is private. A DNS failure
+ * is not proof, so it counts as public (the strict side).
+ */
+export async function isPrivateHost(host: string): Promise<boolean> {
+	const h = host
+		.toLowerCase()
+		.replace(/^\[|\]$/g, "")
+		.replace(/\.$/, "");
+	if (isBlockedHostnameOrIp(h)) return true;
+	if (isIP(h)) return false;
+	if (PRIVATE_USE_SUFFIXES.some((s) => h.endsWith(s))) return true;
+	try {
+		const records = await lookup(h, { all: true });
+		return (
+			records.length > 0 &&
+			records.every((r) => isBlockedHostnameOrIp(r.address))
+		);
+	} catch {
+		return false;
+	}
+}
+
 export class RemoteUrlPolicyError extends Error {
 	constructor(message: string) {
 		super(message);
@@ -197,4 +234,74 @@ export async function fetchPublicHttpsText(
 	}
 
 	throw new Error(`Too many redirects fetching ${urlString}`);
+}
+
+/** Read a response body as text, stopping as soon as it passes `maxBytes`. */
+export async function readTextCapped(
+	response: Response,
+	maxBytes: number,
+): Promise<string> {
+	const declared = Number(response.headers.get("content-length"));
+	if (Number.isFinite(declared) && declared > maxBytes) {
+		throw new Error(`Response too large (${declared} bytes)`);
+	}
+	if (!response.body) return "";
+	const reader = response.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		total += value.byteLength;
+		if (total > maxBytes) {
+			await reader.cancel();
+			throw new Error(`Response too large (over ${maxBytes} bytes)`);
+		}
+		chunks.push(value);
+	}
+	return new TextDecoder("utf-8").decode(Buffer.concat(chunks));
+}
+
+/**
+ * `fetch` that runs `check` on the URL and on every redirect target before
+ * sending, so a server can't bounce the request somewhere `check` forbids.
+ * 301/302/303 turn a POST into a body-less GET, like browsers do.
+ */
+export async function fetchCheckingRedirects(
+	urlString: string,
+	init: RequestInit,
+	check: (url: string) => Promise<unknown>,
+	fetchImpl: (url: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<Response> {
+	let current = urlString;
+	let request: RequestInit = { ...init, redirect: "manual" };
+	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+		await check(current);
+		const response = await fetchImpl(current, request);
+		const location = response.headers.get("location");
+		if (response.status < 300 || response.status >= 400 || !location) {
+			return response;
+		}
+		current = new URL(location, current).toString();
+		const method = (request.method ?? "GET").toUpperCase();
+		const keepsMethod = response.status === 307 || response.status === 308;
+		if (!keepsMethod && method !== "GET" && method !== "HEAD") {
+			const { body: _, ...rest } = request;
+			request = { ...rest, method: "GET" };
+		}
+	}
+	throw new Error(`Too many redirects fetching ${urlString}`);
+}
+
+/**
+ * Check for a URL the operator configured (or one already vetted): it may be
+ * private, but a redirect must stay on its origin or go to a public https URL.
+ */
+export function sameOriginOrPublicHttps(
+	urlString: string,
+): (url: string) => Promise<unknown> {
+	const origin = new URL(urlString).origin;
+	return async (url) => {
+		if (new URL(url).origin !== origin) await assertPublicHttpsUrl(url);
+	};
 }

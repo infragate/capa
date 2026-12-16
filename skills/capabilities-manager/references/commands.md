@@ -37,7 +37,7 @@ capa install
 capa install -e             # Load variables from .env file
 capa install -e .prod.env   # Load variables from custom env file
 capa install -p cursor      # Install for a single provider
-capa install --no-cache     # Bypass on-disk cache; re-resolve all remote sources
+capa install --no-cache     # Ignore the lock and wipe the per-repo cache; re-resolve all remote sources
 capa install --passthrough  # Write provider-native files only (no capa server/proxy)
 capa install --dry-run      # Print executable surface (MCP, hooks, commands) and exit
 capa install --yes          # Skip confirmation (required in CI / non-interactive shells)
@@ -189,7 +189,7 @@ capa wrap --prune             # remove stale workspaces under ~/.capa/workspaces
 
 Runs a provider from a **shadow workspace** under `~/.capa/workspaces/` so `.cursor/`, `.claude/`, etc. never land in the real repo. CAPA symlinks the project (minus provider-owned paths), runs `capa install` into the shadow, launches the agent, and watches for capability changes.
 
-**Wrappable providers**: `claude-code` (aliases: `claude`), `codex`, `cursor` (GUI; CLI alias `agent`), `gemini-cli`, `opencode`, `iflow-cli`, `kiro-cli`, `qwen-code`, `kimi-cli`.
+**Wrappable providers**: `claude-code` (aliases: `claude`), `codex`, `cursor` (GUI; CLI alias `agent`), `gemini-cli`, `grok`, `opencode`, `iflow-cli`, `kiro-cli`, `qwen-code`, `kimi-cli`.
 
 **Not wrappable**: GitHub Copilot (owns shared `.github/` / `.vscode/` trees — subpath exclusions not implemented yet).
 
@@ -267,6 +267,8 @@ The project part reports one of: **not initialized** (no capabilities file here)
 
 The Web UI lives at `http://localhost:5912` (project editor, Activity feed, Registries, Integrations). Open it after `capa init` / `capa install` / `capa status`.
 
+Saving in the project editor applies the change to the project right away, the same way `capa install` would: skills, rules, hooks, sub-agents, agent instructions, MCP registration and `capabilities.lock`. A save that adds something capa would run (a stdio server, hook, command tool, plugin or secret command) asks for confirmation first, and the confirmation counts for the next `capa install` too. Agents that are already running keep the tools they started with in `expose-all` mode, so start a new session to use new tools. Edits made to the capabilities file outside the Web UI show an **Apply changes** button instead of applying on their own. `capa install` and a Web UI apply for the same project never run at the same time: whichever starts second waits for the other.
+
 ---
 
 ## Authentication
@@ -292,11 +294,25 @@ Authenticates with Git providers for accessing private repositories (skills, plu
 ## Upgrade
 
 ```bash
-capa upgrade
-capa upgrade --yes    # Skip confirmation (required in non-interactive / CI)
+capa upgrade                    # Move every lock pin to the newest allowed version
+capa upgrade my-plugin my-skill # Just these ids (skill, plugin or hook)
+capa upgrade -e .env -p cursor -y   # Same -e / -p / -y as install
 ```
 
-Upgrades capa to the latest published version. Prints the pinned release, installer URL, and SHA-256 checksum before downloading. Non-interactive environments must pass `--yes`.
+Moves this project's `capabilities.lock` to the newest versions `capabilities.yaml` allows, then reinstalls. Unpinned entries go to the latest semver tag (else HEAD), and branch `version`s go to the branch tip. Changed remote hook bodies are accepted and re-recorded. Hard pins (a `ref` sha or a tag `version`) never move and are listed as `pinned`. The cache is kept: only the git mirrors involved are fetched. It ends with a summary like `Upgraded 2, unchanged 5, pinned 1`. With no lock yet it behaves like `capa install`. An id that isn't in the lock is a usage error. Outside a project (no capabilities file) it fails and points to `capa update`.
+
+**When to use**: Pulling in new upstream commits or releases of skills, plugins and hooks without deleting the lock or using `--no-cache`.
+
+---
+
+## Update
+
+```bash
+capa update
+capa update --yes     # Skip confirmation (required in non-interactive / CI)
+```
+
+Updates capa itself to the latest published version. Before v3.0.0 this was `capa upgrade`. Prints the pinned release, installer URL, and SHA-256 checksum before downloading. Non-interactive environments must pass `--yes`.
 
 **When to use**: When a new version of capa is available (capa will notify you after commands when an update is available).
 
@@ -309,7 +325,7 @@ capa cache              # Show cache stats (location, size, per-repo breakdown)
 capa cache clean        # Remove all cached repositories and snapshots
 ```
 
-Capa caches remote sources (GitHub/GitLab repositories) locally to speed up subsequent installs. The cache stores bare git mirrors and file snapshots. Use `capa cache clean` to free disk space, or `capa install --no-cache` to bypass the cache for a single install without clearing it.
+Capa caches remote sources (GitHub/GitLab repositories) locally to speed up subsequent installs. The cache stores bare git mirrors and file snapshots. Use `capa cache clean` to free disk space, or `capa upgrade` to move lock pins to newer upstream versions while keeping the cache. `capa install --no-cache` ignores the lock and wipes the per-repo cache (mirror and every snapshot, shared by all projects on this machine) for each remote source it installs.
 
 **When to use**: Inspecting cache disk usage or clearing stale cached data.
 

@@ -499,11 +499,23 @@ export function notifyProjectChanged(
 	projectEventClients: Map<string, Set<(chunk: Uint8Array) => void>>,
 	projectId: string,
 ): void {
+	emitProjectEvent(projectEventClients, projectId, "capabilities-changed", {
+		projectId,
+		at: Date.now(),
+	});
+}
+
+/** Send one server-sent event to every UI client watching the project. */
+export function emitProjectEvent(
+	projectEventClients: Map<string, Set<(chunk: Uint8Array) => void>>,
+	projectId: string,
+	event: string,
+	data: unknown,
+): void {
 	const clients = projectEventClients.get(projectId);
 	if (!clients || clients.size === 0) return;
-	const encoder = new TextEncoder();
-	const chunk = encoder.encode(
-		`event: capabilities-changed\ndata: ${JSON.stringify({ projectId, at: Date.now() })}\n\n`,
+	const chunk = new TextEncoder().encode(
+		`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`,
 	);
 	for (const send of [...clients]) {
 		try {

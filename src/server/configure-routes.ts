@@ -9,7 +9,7 @@ import {
 	expandServerExposedTools,
 	serversWithExposePolicy,
 } from "../shared/server-tool-exposure";
-import { trustStdioServers } from "../shared/stdio-allowlist";
+import { isStdioTrusted } from "../shared/stdio-allowlist";
 import { projectUiUrl } from "../shared/ui-urls";
 import { mcpServerIdsPendingCredentials } from "../shared/secret-value";
 import { extractRequiredVariables } from "../shared/variable-resolver";
@@ -33,7 +33,6 @@ import {
 	loadEffectiveCapabilities,
 } from "./resolve-effective-capabilities";
 import type { SessionManager } from "./session-manager";
-import { syncProjectManagedArtifactsAndWrapShadows } from "./sync-project-artifacts";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
@@ -78,56 +77,6 @@ async function applyProjectServerEnablement(
 	deps.notifyProjectChanged?.(projectId);
 }
 
-async function syncManagedArtifactsForProject(
-	deps: ConfigureRouteDeps,
-	projectId: string,
-	capabilitiesToUse: Capabilities,
-): Promise<void> {
-	const apiLogger = logger.child("CapaServer").child("API");
-	const project = deps.db.getProject(projectId);
-	if (!project) return;
-
-	const file = await detectCapabilitiesFile(project.path);
-	if (!file) return;
-
-	const artifacts = await syncProjectManagedArtifactsAndWrapShadows({
-		projectPath: project.path,
-		projectId,
-		capabilitiesFilePath: file.path,
-		capabilities: capabilitiesToUse,
-		db: deps.db,
-		serverOrigin: deps.uiOrigin(),
-	});
-	for (const w of [
-		...artifacts.hooks.warnings,
-		...artifacts.rules.warnings,
-		...artifacts.agents.warnings,
-		...artifacts.subagents.warnings,
-	]) {
-		apiLogger.warn(w);
-	}
-	if (artifacts.hooks.installed > 0 || artifacts.hooks.removed > 0) {
-		apiLogger.info(
-			`Hooks synced (installed=${artifacts.hooks.installed}, removed=${artifacts.hooks.removed})`,
-		);
-	}
-	if (artifacts.rules.installed > 0 || artifacts.rules.removed > 0) {
-		apiLogger.info(
-			`Rules synced (installed=${artifacts.rules.installed}, removed=${artifacts.rules.removed})`,
-		);
-	}
-	if (artifacts.agents.installed > 0 || artifacts.agents.removed > 0) {
-		apiLogger.info(
-			`Agent instructions synced (installed=${artifacts.agents.installed}, removed=${artifacts.agents.removed})`,
-		);
-	}
-	if (artifacts.subagents.installed > 0 || artifacts.subagents.removed > 0) {
-		apiLogger.info(
-			`Sub-agents synced (installed=${artifacts.subagents.installed}, removed=${artifacts.subagents.removed})`,
-		);
-	}
-}
-
 /**
  * Rebuild the tools that servers expose through their `expose` policy and hand
  * the result to the session. Always replaces the project's snapshot — dropping
@@ -150,7 +99,6 @@ async function refreshExposedTools(
 		return { capabilities, warnings: [] };
 	}
 
-	trustStdioServers(projectId, capabilities.servers ?? []);
 	const expanded = await expandServerExposedTools(capabilities, (serverId) =>
 		mcpServer.listServerTools(serverId, capabilities, {
 			connect: true,
@@ -225,10 +173,6 @@ export async function applyProjectCapabilitiesOnly(
 		apiLogger,
 	);
 	capabilitiesToUse = refreshed.capabilities;
-
-	if (project) {
-		await syncManagedArtifactsForProject(deps, projectId, capabilitiesToUse);
-	}
 
 	apiLogger.success(
 		`Capabilities refreshed (tools=${capabilitiesToUse.tools.length}, servers=${capabilitiesToUse.servers.length})`,
@@ -400,8 +344,6 @@ export async function runProjectConfigure(
 
 	// -- Tool validation (parallel per server) --------------------------
 	apiLogger.info("Validating tools...");
-	// Trust authored defs only — never resolve secrets into the allowlist fingerprint.
-	trustStdioServers(projectId, capabilitiesToUse.servers ?? []);
 	let toolValidationResults: any[] = [];
 	try {
 		const mcpServer = deps.getOrCreateMCPServer(projectId);
@@ -427,7 +369,11 @@ export async function runProjectConfigure(
 				.map((r) => r.serverId),
 		);
 		const pendingCandidates = (capabilitiesToUse.servers ?? []).filter(
-			(s) => failedServerIds.has(s.id) && !pendingServerIds.has(s.id),
+			(s) =>
+				failedServerIds.has(s.id) &&
+				!pendingServerIds.has(s.id) &&
+				// Resolving an unapproved def would run its `fromCommand` secrets.
+				isStdioTrusted(projectId, s.def),
 		);
 		if (project && pendingCandidates.length > 0) {
 			for (const id of await mcpServerIdsPendingCredentials(pendingCandidates, {
@@ -480,10 +426,6 @@ export async function runProjectConfigure(
 		previousCapabilities?.servers,
 	);
 
-	if (project) {
-		await syncManagedArtifactsForProject(deps, projectId, capabilitiesToUse);
-	}
-
 	if (missingVars.length > 0 || needsOAuth2Connection) {
 		apiLogger.warn(`Missing variables: ${missingVars.join(", ")}`);
 		if (needsOAuth2Connection) {
@@ -515,7 +457,8 @@ export async function runProjectConfigure(
 	};
 }
 
-async function capabilitiesForConfigure(
+/** The on-disk capabilities, with the caller's providers overlaid. */
+export async function capabilitiesForConfigure(
 	deps: ConfigureRouteDeps,
 	projectId: string,
 	requested: Capabilities,

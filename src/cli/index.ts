@@ -12,6 +12,7 @@ import { addCommand } from './commands/add';
 import { wrapCommand } from './commands/wrap';
 import { authCommand } from './commands/auth';
 import { upgradeCommand } from './commands/upgrade';
+import { selfUpdateCommand } from './commands/self-update';
 import { shellCommand } from './commands/sh';
 import { activityIngestCommand } from './commands/activity-ingest';
 import { cacheInfoCommand, cacheCleanCommand } from './commands/cache';
@@ -305,12 +306,23 @@ if (process.argv[2] === '__server__') {
       );
 
     program
-      .command('upgrade')
-      .description('Upgrade capa to the latest version')
+      .command('upgrade [ids...]')
+      .description("Move this project's lock pins to the newest versions the capabilities file allows (all, or just these ids)")
+      .option('-e, --env [file]', 'Load variables from .env file (defaults to .env if no file specified)')
+      .option('-p, --provider <id>', 'Install for a single provider (e.g. "cursor", "claude-code")')
+      .option('-y, --yes', 'Skip confirmation (required in non-interactive / CI)')
+      .action(async (ids: string[], options: { env?: string | boolean; provider?: string; yes?: boolean }) => {
+        if (options.yes) setFlags({ yes: true });
+        await upgradeCommand(ids ?? [], { envFile: options.env, provider: options.provider });
+      });
+
+    program
+      .command('update')
+      .description('Update capa to the latest version')
       .option('-y, --yes', 'Skip confirmation (required in non-interactive / CI)')
       .action(async (options: { yes?: boolean }) => {
         if (options.yes) setFlags({ yes: true });
-        await upgradeCommand();
+        await selfUpdateCommand();
       });
 
     program
@@ -495,7 +507,7 @@ if (process.argv[2] === '__server__') {
     if (!skipVersionCheck && updateInfo?.hasUpdate) {
       // stderr, so it never lands in output a script reads (`capa status --json`).
       console.error(`\n  A new version of capa is available: ${updateInfo.latestVersion} (current: ${updateInfo.currentVersion})`);
-      console.error('  Run "capa upgrade" to update.\n');
+      console.error('  Run "capa update" to update.\n');
     }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

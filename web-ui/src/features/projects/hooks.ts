@@ -3,6 +3,8 @@ import { useEffect } from 'react';
 import { projectsApi } from './api';
 import { subscribeProjectEvents } from './project-events';
 import type {
+  ApplyResult,
+  ApplyStatus,
   CapabilitySection,
   ProjectDetail,
   Server,
@@ -112,15 +114,100 @@ export function useProjectCapabilitiesLiveSync(projectId: string | null) {
   useEffect(() => {
     if (!projectId) return;
 
+    const applyKey = ['apply-status', projectId];
     const sync = () => {
       invalidateProjectQueries(qc, projectId);
+      qc.invalidateQueries({ queryKey: applyKey });
     };
 
     return subscribeProjectEvents(projectId, {
       onOpen: sync,
       onCapabilitiesChanged: sync,
+      onApplyProgress: (ev) => {
+        qc.setQueryData<ApplyStatus>(applyKey, (prev) => ({
+          queued: false,
+          pending: false,
+          ...prev,
+          running: true,
+          applyId: ev.applyId,
+          task: ev.task,
+        }));
+      },
+      // Credentials, installed skills and server tools may all have changed.
+      onApplyDone: sync,
     });
   }, [projectId, qc]);
+}
+
+export function useApplyStatus(projectId: string | null) {
+  return useQuery({
+    queryKey: ['apply-status', projectId],
+    queryFn: () => projectsApi.getApplyStatus(projectId!),
+    enabled: !!projectId,
+    retry: false,
+  });
+}
+
+/** Apply the saved capabilities now (Apply changes / Retry). */
+export function useApplyProject(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => projectsApi.apply(projectId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['apply-status', projectId] }),
+  });
+}
+
+/** A saved credential can unblock tools that were waiting for it: validate them. */
+function applyAfterCredentials(qc: ReturnType<typeof useQueryClient>, projectId: string) {
+  qc.invalidateQueries({ queryKey: ['variables', projectId] });
+  const key = ['apply-status', projectId];
+  const startedFrom = qc.getQueryData<ApplyStatus>(key)?.last?.applyId;
+  void projectsApi.apply(projectId).then(
+    () => qc.invalidateQueries({ queryKey: key }),
+    (err: unknown) => {
+      // The credential is saved; say that applying it didn't start (Retry is in the strip).
+      qc.setQueryData<ApplyStatus>(key, (prev) => withStartFailure(prev, startedFrom, err));
+    },
+  );
+}
+
+/**
+ * Record that an apply request failed to start, unless a newer apply has
+ * reported since the request began (a retry, another save): keep that status.
+ */
+export function withStartFailure(
+  prev: ApplyStatus | undefined,
+  startedFrom: string | undefined,
+  err: unknown,
+): ApplyStatus {
+  if (prev && (prev.running || prev.queued)) return prev;
+  // A server result newer than the request wins; an earlier local "didn't
+  // start" result doesn't, so the latest failure is the one shown.
+  const last = prev?.last;
+  if (last && last.applyId !== startedFrom && !last.applyId.startsWith(NOT_STARTED_PREFIX)) return prev!;
+  return { running: false, queued: false, pending: false, ...prev, last: applyStartFailed(err) };
+}
+
+const NOT_STARTED_PREFIX = 'not-started-';
+
+/** A local result for an apply the server never started. */
+export function applyStartFailed(err: unknown): ApplyResult {
+  const reason = err instanceof Error ? err.message : String(err);
+  return {
+    applyId: `${NOT_STARTED_PREFIX}${Date.now()}`,
+    ok: false,
+    completed: false,
+    added: 0,
+    failed: 0,
+    skipped: 0,
+    errors: [`Couldn't start applying the saved credentials: ${reason}`],
+    warnings: [],
+    notices: [],
+    needsCredentials: false,
+    missingVariables: [],
+    oauth2Servers: [],
+    finishedAt: Date.now(),
+  };
 }
 
 export function useVariables(projectId: string | null) {
@@ -137,9 +224,7 @@ export function useSaveVariables(projectId: string) {
   return useMutation({
     mutationFn: (variables: Record<string, string>) =>
       projectsApi.saveVariables(projectId, variables),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['variables', projectId] });
-    },
+    onSuccess: () => applyAfterCredentials(qc, projectId),
   });
 }
 
@@ -148,9 +233,7 @@ export function usePutVariable(projectId: string) {
   return useMutation({
     mutationFn: ({ name, value }: { name: string; value?: string }) =>
       projectsApi.putVariable(projectId, name, value ?? ''),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['variables', projectId] });
-    },
+    onSuccess: () => applyAfterCredentials(qc, projectId),
   });
 }
 

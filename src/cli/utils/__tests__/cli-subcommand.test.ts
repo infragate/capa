@@ -19,16 +19,16 @@ describe('cliSubcommandFromArgv', () => {
 				'beforeFileRead',
 			]),
 		).toBe('activity-ingest');
-		expect(cliSubcommandFromArgv(['bun', 'capa', '-q', 'upgrade'])).toBe(
-			'upgrade',
+		expect(cliSubcommandFromArgv(['bun', 'capa', '-q', 'update'])).toBe(
+			'update',
 		);
 		expect(cliSubcommandFromArgv(['bun', 'capa', 'install'])).toBe('install');
 	});
 });
 
 describe('shouldSkipVersionCheck', () => {
-	it('skips for upgrade and activity-ingest only', () => {
-		expect(shouldSkipVersionCheck('upgrade')).toBe(true);
+	it('skips for update and activity-ingest only', () => {
+		expect(shouldSkipVersionCheck('update')).toBe(true);
 		expect(shouldSkipVersionCheck('activity-ingest')).toBe(true);
 		expect(shouldSkipVersionCheck('install')).toBe(false);
 		expect(shouldSkipVersionCheck(undefined)).toBe(false);

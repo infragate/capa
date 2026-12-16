@@ -95,7 +95,7 @@ web-ui/src/.generated/
 .cursor/
 .kiro/
 .mcp.json
-capabilities.yaml
-capabilities.lock
+AGENTS.md
+CLAUDE.md
 skills/bootstrap-workspace/
 skills/capabilities-manager-workspace/

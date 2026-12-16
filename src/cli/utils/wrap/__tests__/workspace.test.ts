@@ -116,7 +116,7 @@ describe('prepareWorkspace', () => {
 
     // Simulate provider materialization from a real install run.
     mkdirSync(join(first.workspacePath, '.claude'), { recursive: true });
-    writeFileSync(join(first.workspacePath, 'CLAUDE.md'), '# claude');
+    writeFileSync(join(first.workspacePath, 'AGENTS.md'), '# claude');
 
     installMock.mockClear();
     const second = await prepareWorkspace(realDir, provider);

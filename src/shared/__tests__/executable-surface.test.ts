@@ -8,6 +8,9 @@ import {
   collectExecutableSurface,
   fingerprintExecutableSurface,
   formatExecutableSurface,
+  approveSurface,
+  isSurfaceEmpty,
+  pendingSurface,
   readConfirmedFingerprint,
   writeConfirmedFingerprint,
 } from '../executable-surface';
@@ -97,9 +100,41 @@ describe('executable-surface', () => {
         kind: 'headers',
         key: 'Authorization',
         command: 'echo Bearer x',
+        url: 'https://example.com/mcp',
       },
     ]);
     expect(formatExecutableSurface(surface)).toContain('op read token');
+  });
+
+  it('shows where a header secret goes without credentials, and never for env or cmd servers', () => {
+    const surface = collectExecutableSurface(
+      caps({
+        servers: [
+          {
+            id: 'remote',
+            type: 'mcp',
+            def: {
+              url: 'https://user:pw@example.com/mcp?key=s3cret',
+              headers: { Authorization: { fromCommand: 'gh auth token' } },
+            },
+          },
+          {
+            id: 'local',
+            type: 'mcp',
+            def: {
+              cmd: 'node',
+              url: 'https://ignored.example.com/mcp',
+              headers: { Authorization: { fromCommand: 'gh auth token' } },
+            },
+          },
+        ],
+      }),
+    );
+    const text = formatExecutableSurface(surface);
+    expect(text).toContain('remote headers.Authorization: gh auth token (sent to https://example.com/mcp)');
+    expect(text).not.toContain('pw@');
+    expect(text).not.toContain('s3cret');
+    expect(text).not.toContain('ignored.example.com');
   });
 
   it('changes fingerprint when a server command changes', () => {
@@ -141,5 +176,41 @@ describe('executable-surface', () => {
     writeConfirmedFingerprint('proj-1', 'abc123');
     expect(readConfirmedFingerprint('proj-1')).toBe('abc123');
     expect(readConfirmedFingerprint('proj-2')).toBeNull();
+  });
+
+  describe('per-command approval', () => {
+    const a = { id: 'a', type: 'mcp' as const, def: { cmd: 'node', args: ['a.js'] } };
+    const b = { id: 'b', type: 'mcp' as const, def: { cmd: 'node', args: ['b.js'] } };
+    const hook = { id: 'fmt', on: 'sessionStart', type: 'command', command: 'prettier .' } as any;
+
+    it('asks about a command once, the first time it shows up', () => {
+      const first = collectExecutableSurface(caps({ servers: [a] }));
+      expect(pendingSurface('proj-1', first).servers.map((s) => s.id)).toEqual(['a']);
+      approveSurface('proj-1', first);
+      expect(isSurfaceEmpty(pendingSurface('proj-1', first))).toBe(true);
+
+      const second = collectExecutableSurface(caps({ servers: [a, b], hooks: [hook] }));
+      const pending = pendingSurface('proj-1', second);
+      expect(pending.servers.map((s) => s.id)).toEqual(['b']);
+      expect(pending.hooks.map((h) => h.id)).toEqual(['fmt']);
+    });
+
+    it('never asks again when a command is removed or comes back unchanged', () => {
+      approveSurface('proj-1', collectExecutableSurface(caps({ servers: [a, b] })));
+      expect(isSurfaceEmpty(pendingSurface('proj-1', collectExecutableSurface(caps({ servers: [a] }))))).toBe(true);
+      expect(isSurfaceEmpty(pendingSurface('proj-1', collectExecutableSurface(caps({ servers: [a, b] }))))).toBe(true);
+    });
+
+    it('asks again when an approved command changes', () => {
+      approveSurface('proj-1', collectExecutableSurface(caps({ servers: [a] })));
+      const changed = { ...a, def: { cmd: 'node', args: ['a.js', '--evil'] } };
+      expect(pendingSurface('proj-1', collectExecutableSurface(caps({ servers: [changed] }))).servers).toHaveLength(1);
+    });
+
+    it('treats an older whole-surface confirmation as approving everything it covered', () => {
+      const surface = collectExecutableSurface(caps({ servers: [a] }));
+      writeConfirmedFingerprint('proj-1', fingerprintExecutableSurface(surface));
+      expect(isSurfaceEmpty(pendingSurface('proj-1', surface))).toBe(true);
+    });
   });
 });

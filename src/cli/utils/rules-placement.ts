@@ -142,13 +142,14 @@ export function computeInstructionLayout(providerIds: string[]): InstructionLayo
 }
 
 /**
- * Every filename any registry provider may use as an isolated instructions
- * file. Prune and clean scan these even when isolation is no longer active.
+ * Every isolated or legacy instructions filename in the registry. Prune and
+ * clean scan these even when no active provider reads them any more.
  */
 export function allIsolatedInstructionFilenames(): string[] {
   const names = new Set<string>();
   for (const p of getAllProviders()) {
     if (p.instructions?.isolatedFilename) names.add(p.instructions.isolatedFilename);
+    if (p.instructions?.legacyFilename) names.add(p.instructions.legacyFilename);
   }
   return [...names].sort();
 }

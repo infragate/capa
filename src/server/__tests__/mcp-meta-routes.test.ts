@@ -74,7 +74,7 @@ describe('handleSetServerEnabled stdio allowlist', () => {
     removeTempDirWithRetry(tempDir);
   });
 
-  it('trusts stdio launch before connecting when enabling from the UI', async () => {
+  it('enables a server without approving its launch command', async () => {
     const mcpServerState = new McpServerStateManager();
     const sessionManager = {
       getProjectCapabilities: () => capabilities,
@@ -103,6 +103,6 @@ describe('handleSetServerEnabled stdio allowlist', () => {
 
     expect(response.status).toBe(200);
     expect(mcpServerState.isEnabled(projectId, serverId)).toBe(true);
-    expect(isStdioTrusted(projectId, capabilities.servers[0]!.def)).toBe(true);
+    expect(isStdioTrusted(projectId, capabilities.servers[0]!.def)).toBe(false);
   });
 });

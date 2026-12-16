@@ -34,7 +34,7 @@ export class MCPServerDisabledError extends Error {
 export class MCPStdioUntrustedError extends Error {
 	constructor(public readonly serverId: string) {
 		super(
-			`Cannot start stdio MCP server "${serverId}": launch command is not approved for this project.`,
+			`Cannot start MCP server "${serverId}": its launch or secret command is not approved for this project. Run "capa install" to review and approve it.`,
 		);
 		this.name = "MCPStdioUntrustedError";
 	}

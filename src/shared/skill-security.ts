@@ -22,27 +22,42 @@ export class BlockedPhraseError extends Error {
 	}
 }
 
+function blockedLocation(skillId: string, pluginName?: string): string {
+	return pluginName
+		? `Skill "${skillId}" in plugin "${pluginName}"`
+		: `Skill "${skillId}"`;
+}
+
 /**
- * Output a blocked phrase error in red and exit the process.
+ * Stop the install: a blocked phrase was found. Throws instead of exiting so
+ * the server can run the install pipeline in-process; `capa install` catches
+ * it and prints {@link reportBlockedPhrase}.
  */
-export function reportBlockedPhraseAndExit(
+export function throwBlockedPhrase(
 	skillId: string,
 	filePath: string,
 	phrase: string,
 	pluginName?: string,
 ): never {
-	const location = pluginName
-		? `Skill "${skillId}" in plugin "${pluginName}"`
-		: `Skill "${skillId}"`;
-	const msg =
+	throw new BlockedPhraseError(
+		`Installation blocked: forbidden phrase "${phrase}" in ${blockedLocation(skillId, pluginName)} (${filePath})`,
+		skillId,
+		filePath,
+		phrase,
+		pluginName,
+	);
+}
+
+/** Print a blocked phrase error in red (CLI). */
+export function reportBlockedPhrase(err: BlockedPhraseError): void {
+	logger.error(
 		`\n${RED}✗ Installation blocked: forbidden phrase detected${RESET}\n\n` +
-		`  ${RED}${location}${RESET}\n` +
-		`  File: ${filePath}\n` +
-		`  Forbidden phrase: ${RED}"${phrase}"${RESET}\n\n` +
-		`  Installation has been stopped. Remove the phrase from the skill or update\n` +
-		`  your security configuration (options.security.blockedPhrases) and try again.\n`;
-	logger.error(msg);
-	process.exit(1);
+			`  ${RED}${blockedLocation(err.skillId, err.pluginName)}${RESET}\n` +
+			`  File: ${err.filePath}\n` +
+			`  Forbidden phrase: ${RED}"${err.phrase}"${RESET}\n\n` +
+			`  Installation has been stopped. Remove the phrase from the skill or update\n` +
+			`  your security configuration (options.security.blockedPhrases) and try again.\n`,
+	);
 }
 
 /**

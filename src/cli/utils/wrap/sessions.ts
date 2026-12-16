@@ -7,21 +7,9 @@
 import { readdirSync, existsSync, statSync } from 'fs';
 import { join, resolve } from 'path';
 import { getWorkspacesDir, WORKSPACE_MARKER } from '../../../shared/workspaces/paths';
-import { pathsEqual, readWrapSession, WRAP_SESSION_FILE } from './session-file';
+import { isPidRunning, pathsEqual, readWrapSessions, WRAP_SESSION_FILE } from './session-file';
 
-export function isPidRunning(pid: number): boolean {
-  if (!Number.isFinite(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err: unknown) {
-    const code =
-      err && typeof err === 'object' && 'code' in err
-        ? String((err as { code: unknown }).code)
-        : '';
-    return code === 'EPERM';
-  }
-}
+export { isPidRunning };
 
 function tryKill(pid: number, signal: NodeJS.Signals): boolean {
   try {
@@ -215,10 +203,11 @@ async function pidsFromSessionFiles(realProjectPath: string): Promise<number[]> 
     try {
       if (!statSync(cachePath).isDirectory()) continue;
       if (!existsSync(join(cachePath, WRAP_SESSION_FILE))) continue;
-      const session = await readWrapSession(cachePath);
-      if (!session || !pathsEqual(session.realProjectPath, real)) continue;
-      pids.push(session.pid);
-      if (session.watchPid) pids.push(session.watchPid);
+      for (const session of readWrapSessions(cachePath)) {
+        if (!pathsEqual(session.realProjectPath, real)) continue;
+        pids.push(session.pid);
+        if (session.watchPid) pids.push(session.watchPid);
+      }
     } catch {
       // skip
     }

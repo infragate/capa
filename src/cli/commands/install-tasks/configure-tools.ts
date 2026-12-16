@@ -1,7 +1,7 @@
 import { trustStdioServers } from '../../../shared/stdio-allowlist';
 import type { Task, TaskWrapper } from '../../ui';
 import { localApiHeaders } from '../../utils/local-api';
-import type { InstallCtx } from './context';
+import type { ConfigureFn, InstallCtx } from './context';
 import { getUnexposedToolIds } from './helpers/tool-warnings';
 import { raiseInstallError, shouldStopOnInstallError } from './install-error-policy';
 
@@ -38,41 +38,18 @@ export function configureToolsTask(): Task<InstallCtx> {
 
       trustStdioServers(ctx.projectId, ctx.capabilitiesToUse.servers ?? []);
 
-      const response = await fetch(
-        `${ctx.serverStatus.url}/api/projects/${ctx.projectId}/configure`,
-        {
-          method: 'POST',
-          headers: localApiHeaders({
-            'Content-Type': 'application/json',
-            // Ask the server to stream NDJSON progress so we can render a
-            // live "X of Y validated · last-server done" counter instead of
-            // a static spinner. The server falls back to a single JSON
-            // body if it doesn't support streaming.
-            Accept: 'application/x-ndjson, application/json',
-          }),
-          body: JSON.stringify({
+      // The server runs configure in-process; the CLI asks it over HTTP.
+      const configure = ctx.configure ?? httpConfigure(ctx.serverStatus.url, ctx.projectId);
+      try {
+        ctx.configureResult = await configure(
+          {
             ...ctx.capabilitiesToUse,
             // Wrap installs write Claude/etc. only into the shadow workspace;
             // configure must keep the identity project's authored providers.
             providers: ctx.configureProviders,
-          }),
-        },
-      );
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        raiseInstallError(ctx, `Failed to configure project: ${errorText}`);
-        return;
-      }
-
-      const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
-      try {
-        if (contentType.includes('application/x-ndjson') && response.body) {
-          ctx.configureResult = await consumeConfigureStream(response.body, task);
-        } else {
-          task.output = 'parsing validation results…';
-          ctx.configureResult = await response.json();
-        }
+          },
+          configureProgress(task),
+        );
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
         raiseInstallError(ctx, message);
@@ -170,82 +147,60 @@ export function configureToolsTask(): Task<InstallCtx> {
 }
 
 /**
- * Consume an NDJSON progress stream from `POST /api/projects/:id/configure`,
- * updating the task spinner as the server fans out OAuth2 detection and
- * tool validation. Returns the body of the terminal `result` event, which
- * is the same shape the non-streaming endpoint returned in a single JSON
- * payload — so callers don't need to know which path produced it.
+ * The CLI's configure: `POST /api/projects/:id/configure` on the running
+ * server, streaming NDJSON progress. Returns the body of the terminal
+ * `result` event, the same shape the non-streaming endpoint returns.
  */
+export function httpConfigure(serverUrl: string, projectId: string): ConfigureFn {
+  return async (capabilities, onProgress) => {
+    const response = await fetch(`${serverUrl}/api/projects/${projectId}/configure`, {
+      method: 'POST',
+      headers: localApiHeaders({
+        'Content-Type': 'application/json',
+        // Ask the server to stream NDJSON progress so we can render a
+        // live "X of Y validated · last-server done" counter instead of
+        // a static spinner. The server falls back to a single JSON
+        // body if it doesn't support streaming.
+        Accept: 'application/x-ndjson, application/json',
+      }),
+      body: JSON.stringify(capabilities),
+    });
+    if (!response.ok) {
+      throw new Error(`Failed to configure project: ${await response.text()}`);
+    }
+    const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+    if (!contentType.includes('application/x-ndjson') || !response.body) {
+      return (await response.json()) as Record<string, unknown>;
+    }
+    return consumeConfigureStream(response.body, onProgress);
+  };
+}
+
 async function consumeConfigureStream(
   body: ReadableStream<Uint8Array>,
-  task: TaskWrapper,
+  onProgress: (event: Record<string, unknown>) => void,
 ): Promise<Record<string, unknown>> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   let result: Record<string, unknown> | null = null;
 
-  const fmt = (state: ProgressState): string => {
-    const parts: string[] = [];
-    if (state.totalOauth2 > 0 && state.oauth2Done < state.totalOauth2) {
-      parts.push(`OAuth2 ${state.oauth2Done}/${state.totalOauth2}`);
-    }
-    if (state.totalTools > 0) {
-      parts.push(`${state.validated}/${state.totalTools} validated`);
-    }
-    if (state.lastServerId) {
-      parts.push(`${state.lastServerId} ✓`);
-    }
-    return parts.length > 0 ? parts.join(' · ') : 'validating…';
-  };
-
-  const state: ProgressState = {
-    totalOauth2: 0,
-    oauth2Done: 0,
-    totalTools: 0,
-    validated: 0,
-    lastServerId: '',
-  };
-
   const handleLine = (line: string) => {
     const trimmed = line.trim();
     if (!trimmed) return;
-    let event: any;
+    let event: Record<string, unknown>;
     try {
       event = JSON.parse(trimmed);
     } catch {
       return;
     }
-    switch (event.type) {
-      case 'oauth2_init':
-        state.totalOauth2 = event.totalServers ?? 0;
-        if (state.totalOauth2 > 0) {
-          task.output = fmt(state);
-        }
-        return;
-      case 'oauth2_done':
-        state.oauth2Done = event.done ?? state.oauth2Done + 1;
-        task.output = fmt(state);
-        return;
-      case 'validation_init':
-        state.totalTools = event.totalTools ?? 0;
-        state.validated = event.commandTools ?? 0;
-        task.output = fmt(state);
-        return;
-      case 'server_done':
-        state.validated = event.validated ?? state.validated;
-        state.lastServerId = event.serverId ?? state.lastServerId;
-        task.output = fmt(state);
-        return;
-      case 'result': {
-        const { type: _type, ...rest } = event;
-        result = rest;
-        return;
-      }
-      case 'error':
-        throw new Error(event.error ?? 'configure failed');
-      default:
-        return;
+    if (event.type === 'result') {
+      const { type: _type, ...rest } = event;
+      result = rest;
+    } else if (event.type === 'error') {
+      throw new Error(typeof event.error === 'string' ? event.error : 'configure failed');
+    } else {
+      onProgress(event);
     }
   };
 
@@ -271,10 +226,53 @@ async function consumeConfigureStream(
   return result;
 }
 
-interface ProgressState {
-  totalOauth2: number;
-  oauth2Done: number;
-  totalTools: number;
-  validated: number;
-  lastServerId: string;
+/**
+ * Turn configure progress events (OAuth2 detection and tool validation
+ * fanning out across servers) into a live "X of Y validated" task line.
+ */
+function configureProgress(task: TaskWrapper): (event: Record<string, unknown>) => void {
+  const state = {
+    totalOauth2: 0,
+    oauth2Done: 0,
+    totalTools: 0,
+    validated: 0,
+    lastServerId: '',
+  };
+  const fmt = (): string => {
+    const parts: string[] = [];
+    if (state.totalOauth2 > 0 && state.oauth2Done < state.totalOauth2) {
+      parts.push(`OAuth2 ${state.oauth2Done}/${state.totalOauth2}`);
+    }
+    if (state.totalTools > 0) {
+      parts.push(`${state.validated}/${state.totalTools} validated`);
+    }
+    if (state.lastServerId) {
+      parts.push(`${state.lastServerId} ✓`);
+    }
+    return parts.length > 0 ? parts.join(' · ') : 'validating…';
+  };
+  const num = (v: unknown, fallback: number) => (typeof v === 'number' ? v : fallback);
+
+  return (event) => {
+    switch (event.type) {
+      case 'oauth2_init':
+        state.totalOauth2 = num(event.totalServers, 0);
+        if (state.totalOauth2 > 0) task.output = fmt();
+        return;
+      case 'oauth2_done':
+        state.oauth2Done = num(event.done, state.oauth2Done + 1);
+        task.output = fmt();
+        return;
+      case 'validation_init':
+        state.totalTools = num(event.totalTools, 0);
+        state.validated = num(event.commandTools, 0);
+        task.output = fmt();
+        return;
+      case 'server_done':
+        state.validated = num(event.validated, state.validated);
+        state.lastServerId = typeof event.serverId === 'string' ? event.serverId : state.lastServerId;
+        task.output = fmt();
+        return;
+    }
+  };
 }

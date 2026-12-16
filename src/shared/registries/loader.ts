@@ -152,7 +152,7 @@ export class RegistryLoader {
 					updatedAt: record.updatedAt,
 				});
 				adapters.set(id, adapter);
-				registryLogger.info(
+				registryLogger.debug(
 					`Loaded registry "${id}" from slug "${record.slug}"`,
 				);
 			} catch (err: unknown) {
@@ -264,7 +264,7 @@ export class RegistryLoader {
 				updatedAt: record.updatedAt,
 			});
 			adapters.set(id, adapter);
-			registryLogger.info(
+			registryLogger.debug(
 				`Loaded Claude marketplace "${id}" from slug "${record.slug}"`,
 			);
 		} catch (err: unknown) {

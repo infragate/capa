@@ -307,6 +307,52 @@ describe('lockfile', () => {
       expect(serializeLockfile(empty, 'toml')).not.toContain('providerConfig');
     });
 
+    it('forget hides pins from lookups, and build keeps the old pin only if nothing replaced it', () => {
+      const entry = {
+        provider: 'gemini-cli',
+        configPath: '.gemini/settings.json',
+        keyPath: ['context', 'fileName'],
+        values: ['GEMINI.md'],
+        createdKey: true,
+      };
+      const seed = new LockfileBuilder(null);
+      seed.upsertSkill(sampleSkill);
+      seed.upsertPlugin(samplePlugin);
+      seed.setProviderConfig([entry]);
+      const initial = seed.build();
+
+      const some = new LockfileBuilder(initial);
+      some.forget(['my-plugin', 'not-there']);
+      expect(some.findSkill('my-skill', 'v1.2.3', null)).not.toBeNull();
+      expect(some.findPlugin({ source: 'github', repo: 'owner/plugin', subpath: null, requestedVersion: null, requestedRef: null })).toBeNull();
+
+      const all = new LockfileBuilder(initial);
+      all.forget();
+      expect(all.findSkill('my-skill', 'v1.2.3', null)).toBeNull();
+      expect(all.findPlugin({ source: 'github', repo: 'owner/plugin', subpath: null, requestedVersion: null, requestedRef: null })).toBeNull();
+
+      // The skill upgraded; the plugin failed (resolved, then removed), so its
+      // last known-good pin is written back.
+      const moved = { ...sampleSkill, resolvedRef: 'a'.repeat(40) };
+      all.upsertSkill(moved);
+      all.upsertPlugin({ ...samplePlugin, resolvedRef: 'b'.repeat(40) });
+      all.removePlugin('my-plugin');
+      const built = all.build();
+      expect(built.skills).toEqual([moved]);
+      expect(built.plugins).toEqual([samplePlugin]);
+      expect(built.providerConfig).toEqual([entry]);
+
+      // A forgotten pin for an entry removed from the capabilities file is pruned.
+      all.pruneToIds(new Set(['my-skill']), new Set());
+      expect(all.build().plugins).toEqual([]);
+
+      // An upgrade that moves nothing leaves the file untouched.
+      const noop = new LockfileBuilder(initial);
+      noop.forget();
+      noop.upsertSkill(sampleSkill);
+      expect(noop.build().generatedAt).toBe(initial.generatedAt);
+    });
+
     it('drops invalid providerConfig entries', async () => {
       const warnSpy = spyOn(logger, 'warn').mockImplementation(() => {});
       writeFileSync(

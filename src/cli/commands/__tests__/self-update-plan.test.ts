@@ -10,7 +10,7 @@ import {
   parseSha256Sums,
   planUpgrade,
   upgradeConfirmationState,
-} from '../upgrade-plan';
+} from '../self-update-plan';
 
 const VENDOR_INSTALL_SH = 'https://capa.sh/install.sh';
 const VENDOR_INSTALL_PS1 = 'https://capa.sh/install.ps1';
@@ -19,7 +19,7 @@ function sha256Hex(data: string | Uint8Array): string {
   return createHash('sha256').update(data).digest('hex');
 }
 
-describe('capa upgrade planning', () => {
+describe('capa update planning', () => {
   it('sets GitHub API accept headers from the URL hostname, not a substring', () => {
     const api = githubFetchHeaders(
       'https://api.github.com/repos/infragate/capa/releases/latest',
@@ -49,7 +49,7 @@ describe('capa upgrade planning', () => {
     expect(ps1).not.toBe(VENDOR_INSTALL_PS1);
   });
 
-  it('plans an upgrade from GitHub latest + SHA256SUMS and previews version + digest before spawn', async () => {
+  it('plans an update from GitHub latest + SHA256SUMS and previews version + digest before spawn', async () => {
     const installer = '#!/bin/sh\necho capa-installer\n';
     const installerDigest = sha256Hex(installer);
     const binaryDigest = 'b'.repeat(64);
@@ -134,7 +134,7 @@ describe('capa upgrade planning', () => {
     expect(map.get('install.sh')).toBe(digest);
   });
 
-  // `capa upgrade` runs install.ps1 via Windows PowerShell 5.1, which reads a
+  // `capa update` runs install.ps1 via Windows PowerShell 5.1, which reads a
   // BOM-less file as Windows-1252; any non-ASCII byte can break parsing.
   it('keeps install.ps1 ASCII-only so Windows PowerShell 5.1 can parse it', () => {
     const bytes = readFileSync(join(import.meta.dir, '../../../../install.ps1'));

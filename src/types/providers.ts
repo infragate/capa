@@ -83,6 +83,13 @@ export interface InstructionsIntegration {
   /** Filename relative to project root. */
   filename: string;
   /**
+   * File the provider read before capa moved it to `filename` (Claude Code:
+   * `CLAUDE.md`). capa strips its old blocks from it on install and clean.
+   */
+  legacyFilename?: string;
+  /** Shown when `legacyFilename` still has user content, which can hide `filename`. */
+  legacyFilenameHint?: string;
+  /**
    * Provider-private instructions file (e.g. Gemini CLI's `GEMINI.md`). When
    * another active provider reads the same `filename`, this provider is
    * isolated onto `isolatedFilename` so rules and snippets meant for the

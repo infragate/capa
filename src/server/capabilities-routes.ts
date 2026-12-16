@@ -10,8 +10,10 @@ import {
 } from "./capabilities-mutations";
 import {
 	type CapabilitiesRouteDeps,
+	CONFIRM_SURFACE_HEADER,
 	type ConfigureAfterWrite,
 	isArrayCapabilitySection,
+	snapshotCapabilitiesFile,
 } from "./capabilities-route-helpers";
 import {
 	handleFromRegistry,
@@ -31,7 +33,29 @@ const CAP_SECTION =
  * Route dispatcher for `/api/projects/:id/capabilities…` mutations.
  * Returns null if the path is not a capabilities mutation route.
  */
-export async function handleCapabilitiesMutation(
+/** One capabilities write per project at a time (snapshot, write, check, rollback). */
+const writeQueues = new Map<string, Promise<unknown>>();
+
+export function handleCapabilitiesMutation(
+	deps: CapabilitiesRouteDeps,
+	projectId: string,
+	path: string,
+	method: string,
+	request: Request,
+): Promise<Response | null> {
+	if (method === "GET") return mutateCapabilities(deps, projectId, path, method, request);
+	const run = (writeQueues.get(projectId) ?? Promise.resolve()).then(() =>
+		mutateCapabilities(deps, projectId, path, method, request),
+	);
+	const settled = run.catch(() => {});
+	writeQueues.set(projectId, settled);
+	void settled.then(() => {
+		if (writeQueues.get(projectId) === settled) writeQueues.delete(projectId);
+	});
+	return run;
+}
+
+async function mutateCapabilities(
 	deps: CapabilitiesRouteDeps,
 	projectId: string,
 	path: string,
@@ -42,6 +66,21 @@ export async function handleCapabilitiesMutation(
 	if (!path.startsWith(base)) return null;
 
 	const rest = path.slice(base.length);
+
+	// Snapshot the file before a write so an unconfirmed executable-surface
+	// change can be put back (reorders never change the surface).
+	if (method !== "GET" && !rest.endsWith("/order")) {
+		const before = await snapshotCapabilitiesFile(deps.db, projectId);
+		if (before !== null) {
+			deps = {
+				...deps,
+				surfaceGuard: {
+					before,
+					confirm: request.headers.get(CONFIRM_SURFACE_HEADER),
+				},
+			};
+		}
+	}
 
 	// PATCH /capabilities/options
 	if (rest === "/options" && method === "PATCH") {

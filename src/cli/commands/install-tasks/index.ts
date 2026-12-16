@@ -23,11 +23,16 @@ import { installHooksTask } from './install-hooks';
 import { installSystemActivityHooksTask } from './install-system-activity-hooks';
 import { openCredentialSetupTask } from './open-credential-setup';
 
-export type { InstallCtx, InstallOptions, GetRepoSnapshotFn, SkillInstallOutcome } from './context';
+export type { ConfigureFn, InstallCtx, InstallOptions, GetRepoSnapshotFn, SkillInstallOutcome } from './context';
 
 export function buildInstallTasks(
   reqCmds?: RequiredCommand[],
-  opts?: { skipPrerequisites?: boolean; skipCredentialOpen?: boolean },
+  opts?: {
+    skipPrerequisites?: boolean;
+    skipCredentialOpen?: boolean;
+    /** Skip OAuth detection and tool validation (nothing they depend on changed). */
+    skipConfigure?: boolean;
+  },
 ): Task<InstallCtx>[] {
   const tasks: Task<InstallCtx>[] = [];
 
@@ -47,12 +52,15 @@ export function buildInstallTasks(
     installAgentInstructionsTask(),
     pruneOrphanRulesTask(),
     installRulesTask(),
-    configureToolsTask(),
+    ...(opts?.skipConfigure ? [] : [configureToolsTask()]),
     registerMcpServerTask(),
     validateSubagentRefsTask(),
     installSubagentsTask(),
     pruneOrphanHooksTask(),
     installHooksTask(),
+    // Hook pins are resolved by install-hooks, after the first write, so save
+    // them too (otherwise a new or upgraded hook's pin never reaches disk).
+    writeLockfileTask('Writing hook pins'),
     installSystemActivityHooksTask(),
     openCredentialSetupTask({ skipOpen: !!opts?.skipCredentialOpen }),
   );

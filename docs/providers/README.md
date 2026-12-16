@@ -58,7 +58,7 @@ included for completeness but lack any project-local write paths.
 | [Amp (`amp`)](./amp.md) | `.agents/skills/` | — *(needs nested-key support)* | — | — | — |
 | **[Antigravity (`antigravity`)](./antigravity.md)** | `.agents/skills/` | `.agents/mcp_config.json` → `mcpServers.capa.serverUrl` *(note `serverUrl`)* | `AGENTS.md` | `.agents/rules/*.md` (no frontmatter) | — *(not wired yet)* |
 | [Augment (`augment`)](./augment.md) | `.augment/skills/` | — *(global only)* | `AGENTS.md` | — | `.augment/agents/*.md` |
-| **[Claude Code (`claude-code`)](./claude-code.md)** | `.claude/skills/` | `.mcp.json` → `mcpServers.capa.url` | `CLAUDE.md` | `.claude/rules/*.md` (yaml: `paths`) | `.claude/agents/*.md` *(+ snippet in `CLAUDE.md`)* |
+| **[Claude Code (`claude-code`)](./claude-code.md)** | `.claude/skills/` | `.mcp.json` → `mcpServers.capa.url` | `AGENTS.md` | `.claude/rules/*.md` (yaml: `paths`) | `.claude/agents/*.md` *(+ snippet in `AGENTS.md`)* |
 | [Cline (`cline`)](./cline.md) | `.cline/skills/` | — *(global only)* | `AGENTS.md` | — | — |
 | [CodeBuddy (`codebuddy`)](./codebuddy.md) | `.codebuddy/skills/` | `.mcp.json` → `mcpServers.capa.url` *(CLI only)* | `CODEBUDDY.md` | — | — |
 | **[Codex (`codex`)](./codex.md)** | `.agents/skills/` | `.codex/config.toml` → `mcp_servers.capa.url` *(TOML)* | `AGENTS.md` | folded into `AGENTS.md` | `.codex/agents/*.toml` *(body in `developer_instructions`)* |
@@ -70,6 +70,7 @@ included for completeness but lack any project-local write paths.
 | **[Gemini CLI (`gemini-cli`)](./gemini-cli.md)** | `.agents/skills/` | `.gemini/settings.json` → `mcpServers.capa.httpUrl` *(note `httpUrl`)* | `AGENTS.md` | folded into `AGENTS.md` | `.gemini/agents/*.md` |
 | **[GitHub Copilot (`github-copilot`)](./github-copilot.md)** | `.agents/skills/` | `.vscode/mcp.json` → `servers.capa.url` *(`servers` key)* | `.github/copilot-instructions.md` | `.github/instructions/*.instructions.md` (yaml: `applyTo`) | `.github/agents/*.md` *(+ snippet in `copilot-instructions.md`)* |
 | [Goose (`goose`)](./goose.md) | `.goose/skills/` | — *(global only)* | `AGENTS.md` | — | — |
+| **[Grok Build CLI (`grok`)](./grok.md)** | `.grok/skills/` | `.grok/config.toml` → `mcp_servers.capa.url` *(TOML)* | `AGENTS.md` | folded into `AGENTS.md` | — |
 | [iFlow CLI (`iflow-cli`)](./iflow-cli.md) | `.iflow/skills/` | `.iflow/settings.json` → `mcpServers.capa.url` | `AGENTS.md` | — | — |
 | **[Junie (`junie`)](./junie.md)** | `.junie/skills/` | `.junie/mcp/mcp.json` → `mcpServers.capa.url` | `AGENTS.md` | folded into `AGENTS.md` | `.junie/agents/*.md` |
 | **[Kilo Code (`kilo`)](./kilo.md)** | `.kilocode/skills/` | `.kilocode/mcp.json` → `mcpServers.capa.url` *(legacy path, still loaded)* | `AGENTS.md` | `.kilo/rules/*.md` (no frontmatter) | `.kilo/agent/*.md` |
@@ -133,13 +134,13 @@ documentation.
 
 - **Instructions filename follows the provider.** `getTargetFilenames`
   (`agents-file.ts`) returns the union of `instructions.filename` across
-  the active providers — `AGENTS.md` for most universal-spec providers,
-  `CLAUDE.md` for Claude Code, `.github/copilot-instructions.md` for
+  the active providers — `AGENTS.md` for most universal-spec providers
+  (Claude Code included), `.github/copilot-instructions.md` for
   Copilot, `replit.md` for Replit, etc. Capa does **not** write a file
-  no configured provider will read; running `capa install --provider
-  claude-code` only produces `CLAUDE.md`. When two providers declare
-  different filenames (e.g. `claude-code` + `codex`) the same marker
-  blocks are written into both. `AGENTS.md` is also used as a
+  no configured provider will read. When two providers declare
+  different filenames (e.g. `github-copilot` + `codex`) the same marker
+  blocks are written into both. A provider's `legacyFilename` (Claude
+  Code's old `CLAUDE.md`) is only ever cleaned, never written. `AGENTS.md` is also used as a
   last-resort fallback if no active provider declares an instructions
   filename.
 - **Sub-agent MCP entries** are only written for providers whose
@@ -167,6 +168,7 @@ documentation.
 - [Droid (`droid`)](./droid.md)
 - [Gemini CLI (`gemini-cli`)](./gemini-cli.md)
 - [GitHub Copilot (`github-copilot`)](./github-copilot.md)
+- [Grok Build CLI (`grok`)](./grok.md)
 - [Junie (`junie`)](./junie.md)
 - [Kilo Code (`kilo`)](./kilo.md)
 - [Kiro CLI (`kiro-cli`)](./kiro-cli.md)
