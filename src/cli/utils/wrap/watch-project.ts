@@ -268,6 +268,9 @@ export function startWrapWatchers(opts: WatchOpts): WrapWatchers {
         skipCredentialOpen: true,
         // Same as cold wrap: never clobber the real project's install providers.
         persistProviders: false,
+        // A Web UI save applies the real project at the same time and holds the
+        // project lock meanwhile: wait it out instead of leaving the shadow stale.
+        lockWaitMs: 10 * 60 * 1000,
       });
       try {
         applyWrapShadowExtras(wsRoot, realRoot, opts.providerId, providerIds);

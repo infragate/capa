@@ -122,6 +122,12 @@ export interface InstallOptions {
    * and exit without starting the server, writing hooks, or mutating the lock.
    */
   dryRun?: boolean;
+  /**
+   * How long to wait for another apply of this project (the Web UI, another
+   * install) before giving up. Default 60 s; wrap live re-apply waits longer
+   * so a slow UI apply never leaves the shadow stale.
+   */
+  lockWaitMs?: number;
 }
 
 export type GetRepoSnapshotFn = (
