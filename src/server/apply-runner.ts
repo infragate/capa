@@ -68,11 +68,12 @@ export interface ApplyRunnerDeps {
 	) => void;
 	/** Swappable for tests. */
 	apply?: typeof applyProject;
-	hasWrapWorkspaces?: (projectPath: string) => Promise<boolean>;
+	/** Providers of the project's wrap workspaces (none: not wrapped). */
+	wrapProviders?: (projectPath: string) => Promise<string[]>;
 }
 
-async function hasWrapWorkspaces(projectPath: string): Promise<boolean> {
-	return (await listWrapWorkspacesForProject(projectPath)).length > 0;
+async function wrapProviders(projectPath: string): Promise<string[]> {
+	return (await listWrapWorkspacesForProject(projectPath)).map((w) => w.providerId);
 }
 
 interface ProjectState {
@@ -231,14 +232,24 @@ export class ApplyRunner {
 	 * state (every real install records one, MCP-only ones too) and no managed
 	 * files there.
 	 */
+	private async wrapCheckProvider(
+		projectId: string,
+		projectPath: string,
+		capabilities: Capabilities,
+	): Promise<string | undefined> {
+		if (capabilities.providers?.length) return undefined;
+		if (this.deps.db.getProjectProviders(projectId).length) return undefined;
+		return (await (this.deps.wrapProviders ?? wrapProviders)(projectPath))[0];
+	}
+
 	async isWrapOnly(projectId: string, projectPath: string): Promise<boolean> {
 		const { db } = this.deps;
 		if (db.getProjectInstallState(projectId)) return false;
 		if (db.getManagedFiles(projectId).some((file) => isPathInside(file, projectPath))) {
 			return false;
 		}
-		const wrapped = this.deps.hasWrapWorkspaces ?? hasWrapWorkspaces;
-		return wrapped(projectPath);
+		const providers = this.deps.wrapProviders ?? wrapProviders;
+		return (await providers(projectPath)).length > 0;
 	}
 
 	private async applyOnce(
@@ -276,6 +287,9 @@ export class ApplyRunner {
 		// shadows, never in the real tree (which may hold the user's own
 		// .claude/skills, symlinks and all). Validate credentials, write nothing.
 		const wrapOnly = await this.isWrapOnly(projectId, project.path);
+		const checkAs = wrapOnly
+			? await this.wrapCheckProvider(projectId, project.path, capabilities)
+			: undefined;
 		const apply = this.deps.apply ?? applyProject;
 		const outcome = await withProjectLock(
 			projectId,
@@ -291,6 +305,9 @@ export class ApplyRunner {
 					// The UI edits the file; it doesn't choose providers for later installs.
 					persistProviders: false,
 					noProjectWrites: wrapOnly,
+					// A wrap-only project may name no providers and have none stored
+					// (wrap doesn't store its own): check it as the wrapped agent.
+					flagProvider: checkAs,
 					// `where`/`which` from the daemon flash console windows on Windows,
 					// so check PATH only when the options (and so requiresCommands) changed.
 					skipPrerequisites: !runConfigure,

@@ -119,7 +119,7 @@ describe("ApplyRunner (Web UI saves applied to the project, #375)", () => {
 				return configureReply();
 			},
 			emit: (_id, event, data) => events.push({ event, data }),
-			hasWrapWorkspaces: async () => true,
+			wrapProviders: async () => ["claude-code"],
 		});
 	}
 
@@ -164,6 +164,19 @@ describe("ApplyRunner (Web UI saves applied to the project, #375)", () => {
 			counts: { skills: 0, plugins: 0, servers: 0, hooks: 0 },
 		} as never);
 		expect(await r.isWrapOnly(PROJECT_ID, projectPath)).toBe(false);
+	});
+
+	it("checks a providerless wrap-only project as the wrapped agent, storing nothing", async () => {
+		writeFileSync(join(projectPath, "capabilities.yaml"), "skills: []\n");
+		const r = wrapRunner();
+		r.schedule(PROJECT_ID, { force: true });
+		await r.whenIdle(PROJECT_ID);
+		const [result] = done();
+		expect(result.errors).toEqual([]);
+		expect(result.ok).toBe(true);
+		expect(configureCalls).toHaveLength(1);
+		expect(db.getProjectProviders(PROJECT_ID)).toEqual([]);
+		expect(existsSync(join(projectPath, ".claude"))).toBe(false);
 	});
 
 	it("reports failed tool validation for a wrap-only project", async () => {
