@@ -48,6 +48,8 @@ export interface InstallCtx {
    * identity state on the real project is never touched.
    */
   isWrapInstall: boolean;
+  /** Check plugins, credentials and tools, but write no provider files (a wrap-only project). */
+  noProjectWrites?: boolean;
   lockBuilder: LockfileBuilder;
   lockfileLocation?: LockfileLocation;
   configureResult?: Record<string, unknown>;

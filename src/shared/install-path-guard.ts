@@ -178,9 +178,14 @@ export function assertCapaOwnedInstallPath(
 			} catch {
 				// dangling link
 			}
+			const link = formatRel(root, current);
 			throw new Error(
-				`Refusing to install through symlink at "${formatRel(root, current)}"${targetHint}. ` +
-					`capa can only write to paths it owns directly.`,
+				`Refusing to install through symlink at "${link}"${targetHint}. ` +
+					`capa only writes to folders it owns, so it won't put files where the link points. ` +
+					`To fix: delete the "${link}" symlink (not what it points to), then run capa install or press Retry; ` +
+					`capa then creates a real "${link}" and installs your capabilities there ` +
+					`(anything only in the linked folder, and not in the capabilities file, won't be copied). ` +
+					`To keep the symlink instead, remove from providers every agent that installs into "${link}".`,
 			);
 		}
 

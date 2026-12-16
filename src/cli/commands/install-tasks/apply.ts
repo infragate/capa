@@ -33,6 +33,8 @@ export interface ApplyProjectOptions {
   skipCredentialOpen?: boolean;
   /** Skip OAuth detection and tool validation. */
   skipConfigure?: boolean;
+  /** Run only the checks (plugins, credentials, tools): no provider files, no install state. */
+  noProjectWrites?: boolean;
   /** In-process configure (the server); HTTP to `serverUrl` when unset. */
   configure?: ConfigureFn;
   /** The caller's open database (the server's); opened and closed here when unset. */
@@ -152,6 +154,7 @@ export async function applyProject(
       configureProviders,
       configure: opts.configure,
       isWrapInstall,
+      noProjectWrites: opts.noProjectWrites,
       lockBuilder,
       lockfileLocation,
       mcpUrl: `${opts.serverUrl}/${projectId}/mcp`,
@@ -173,6 +176,7 @@ export async function applyProject(
           skipPrerequisites: opts.skipPrerequisites,
           skipCredentialOpen: opts.skipCredentialOpen,
           skipConfigure: opts.skipConfigure,
+          noProjectWrites: opts.noProjectWrites,
         }),
         {
           exitOnError: installErrorMode === 'stop',
@@ -192,7 +196,7 @@ export async function applyProject(
       error = err;
     }
 
-    if (!isWrapInstall) {
+    if (!isWrapInstall && !opts.noProjectWrites) {
       await recordInstallState(db, projectId, projectPath, opts.capabilitiesText, {
         completed,
         ctx,

@@ -32,12 +32,23 @@ export function buildInstallTasks(
     skipCredentialOpen?: boolean;
     /** Skip OAuth detection and tool validation (nothing they depend on changed). */
     skipConfigure?: boolean;
+    noProjectWrites?: boolean;
   },
 ): Task<InstallCtx>[] {
   const tasks: Task<InstallCtx>[] = [];
 
   if (!opts?.skipPrerequisites && reqCmds && reqCmds.length > 0) {
     tasks.push(verifyPrerequisitesTask(reqCmds));
+  }
+
+  if (opts?.noProjectWrites) {
+    tasks.push(
+      resolvePluginsTask(),
+      validatePluginConfigTask(),
+      loadEnvTask(),
+      ...(opts.skipConfigure ? [] : [configureToolsTask()]),
+    );
+    return tasks;
   }
 
   tasks.push(

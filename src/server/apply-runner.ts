@@ -1,5 +1,7 @@
 import { readFileSync } from "fs";
 import { applyProject } from "../cli/commands/install-tasks/apply";
+import { listWrapWorkspacesForProject } from "../cli/utils/wrap/workspace";
+import { isPathInside } from "../shared/paths";
 import type { CapaDatabase } from "../db/database";
 import { parseCapabilitiesText } from "../shared/capabilities";
 import { approveFromUi, unconfirmedSurface } from "../shared/executable-surface";
@@ -66,6 +68,12 @@ export interface ApplyRunnerDeps {
 	) => void;
 	/** Swappable for tests. */
 	apply?: typeof applyProject;
+	/** Providers of the project's wrap workspaces (none: not wrapped). */
+	wrapProviders?: (projectPath: string) => Promise<string[]>;
+}
+
+async function wrapProviders(projectPath: string): Promise<string[]> {
+	return (await listWrapWorkspacesForProject(projectPath)).map((w) => w.providerId);
 }
 
 interface ProjectState {
@@ -219,6 +227,31 @@ export class ApplyRunner {
 		this.deps.emit(projectId, "apply-done", result);
 	}
 
+	/**
+	 * Wrapped, and capa never installed into the real tree itself: no install
+	 * state (every real install records one, MCP-only ones too) and no managed
+	 * files there.
+	 */
+	private async wrapCheckProvider(
+		projectId: string,
+		projectPath: string,
+		capabilities: Capabilities,
+	): Promise<string | undefined> {
+		if (capabilities.providers?.length) return undefined;
+		if (this.deps.db.getProjectProviders(projectId).length) return undefined;
+		return (await (this.deps.wrapProviders ?? wrapProviders)(projectPath))[0];
+	}
+
+	async isWrapOnly(projectId: string, projectPath: string): Promise<boolean> {
+		const { db } = this.deps;
+		if (db.getProjectInstallState(projectId)) return false;
+		if (db.getManagedFiles(projectId).some((file) => isPathInside(file, projectPath))) {
+			return false;
+		}
+		const providers = this.deps.wrapProviders ?? wrapProviders;
+		return (await providers(projectPath)).length > 0;
+	}
+
 	private async applyOnce(
 		projectId: string,
 		st: ProjectState,
@@ -250,6 +283,13 @@ export class ApplyRunner {
 			!!st.forceConfigure || configureSectionsChanged(previous, authored);
 		st.forceConfigure = false;
 
+		// A project used only through `capa wrap` keeps capa's files in the wrap
+		// shadows, never in the real tree (which may hold the user's own
+		// .claude/skills, symlinks and all). Validate credentials, write nothing.
+		const wrapOnly = await this.isWrapOnly(projectId, project.path);
+		const checkAs = wrapOnly
+			? await this.wrapCheckProvider(projectId, project.path, capabilities)
+			: undefined;
 		const apply = this.deps.apply ?? applyProject;
 		const outcome = await withProjectLock(
 			projectId,
@@ -264,6 +304,10 @@ export class ApplyRunner {
 					serverUrl: this.deps.serverUrl(),
 					// The UI edits the file; it doesn't choose providers for later installs.
 					persistProviders: false,
+					noProjectWrites: wrapOnly,
+					// A wrap-only project may name no providers and have none stored
+					// (wrap doesn't store its own): check it as the wrapped agent.
+					flagProvider: checkAs,
 					// `where`/`which` from the daemon flash console windows on Windows,
 					// so check PATH only when the options (and so requiresCommands) changed.
 					skipPrerequisites: !runConfigure,
@@ -319,13 +363,19 @@ export class ApplyRunner {
 			skipped: ctx.skipped,
 			errors: [...new Set(errors)],
 			warnings: [...new Set(ctx.warnings)],
-			notices: noticesFor(previous, authored, ctx.capabilitiesToUse, ctx.mcpConfigChanged),
+			notices: [
+				...(wrapOnly ? [WRAP_ONLY_NOTICE] : []),
+				...noticesFor(previous, authored, ctx.capabilitiesToUse, ctx.mcpConfigChanged),
+			],
 			// Skipping configure leaves the last known credential state standing.
 			...st.credentials,
 		});
 		return result;
 	}
 }
+
+const WRAP_ONLY_NOTICE =
+	"This project runs through capa wrap, so capa didn't write files into the project folder. Running wrap sessions pick up changes on their own.";
 
 /**
  * What the user still has to do themselves. Kept as plain strings (D6): capa
@@ -442,6 +492,7 @@ export async function dispatchApply(
 		const installed = db.getProjectInstallState(projectId);
 		const current = await computeInstallFingerprint(project.path);
 		const pending =
+			!(await runner.isWrapOnly(projectId, project.path)) &&
 			!status.running &&
 			!status.queued &&
 			current !== null &&
