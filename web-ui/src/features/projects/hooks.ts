@@ -161,26 +161,40 @@ export function useApplyProject(projectId: string) {
 function applyAfterCredentials(qc: ReturnType<typeof useQueryClient>, projectId: string) {
   qc.invalidateQueries({ queryKey: ['variables', projectId] });
   const key = ['apply-status', projectId];
+  const startedFrom = qc.getQueryData<ApplyStatus>(key)?.last?.applyId;
   void projectsApi.apply(projectId).then(
     () => qc.invalidateQueries({ queryKey: key }),
     (err: unknown) => {
       // The credential is saved; say that applying it didn't start (Retry is in the strip).
-      qc.setQueryData<ApplyStatus>(key, (prev) => ({
-        running: false,
-        queued: false,
-        pending: false,
-        ...prev,
-        last: applyStartFailed(err),
-      }));
+      qc.setQueryData<ApplyStatus>(key, (prev) => withStartFailure(prev, startedFrom, err));
     },
   );
 }
+
+/**
+ * Record that an apply request failed to start, unless a newer apply has
+ * reported since the request began (a retry, another save): keep that status.
+ */
+export function withStartFailure(
+  prev: ApplyStatus | undefined,
+  startedFrom: string | undefined,
+  err: unknown,
+): ApplyStatus {
+  if (prev && (prev.running || prev.queued)) return prev;
+  // A server result newer than the request wins; an earlier local "didn't
+  // start" result doesn't, so the latest failure is the one shown.
+  const last = prev?.last;
+  if (last && last.applyId !== startedFrom && !last.applyId.startsWith(NOT_STARTED_PREFIX)) return prev!;
+  return { running: false, queued: false, pending: false, ...prev, last: applyStartFailed(err) };
+}
+
+const NOT_STARTED_PREFIX = 'not-started-';
 
 /** A local result for an apply the server never started. */
 export function applyStartFailed(err: unknown): ApplyResult {
   const reason = err instanceof Error ? err.message : String(err);
   return {
-    applyId: `not-started-${Date.now()}`,
+    applyId: `${NOT_STARTED_PREFIX}${Date.now()}`,
     ok: false,
     completed: false,
     added: 0,
