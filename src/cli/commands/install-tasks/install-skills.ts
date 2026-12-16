@@ -30,6 +30,7 @@ export function installSkillsTask(): Task<InstallCtx> {
       }
       const totalSkills = skills.length;
       const failedBefore = ctx.failed;
+      const sameAsReported: Record<string, string[]> = {};
 
       for (let i = 0; i < totalSkills; i++) {
         const skill = skills[i];
@@ -53,6 +54,12 @@ export function installSkillsTask(): Task<InstallCtx> {
         } catch (err: unknown) {
           if (err instanceof BlockedPhraseError) throw err;
           const message = err instanceof Error ? err.message : String(err);
+          // A root problem already reported (e.g. a symlinked skills dir) fails
+          // every skill the same way: say it once, not once per skill.
+          if (ctx.failures?.includes(message)) {
+            (sameAsReported[message] ??= []).push(skill.id);
+            continue;
+          }
           recordInstallFailure(
             ctx,
             `Skill "${skill.id}" failed:\n${indentLines(message, '    ')}`,
@@ -65,6 +72,13 @@ export function installSkillsTask(): Task<InstallCtx> {
         else {
           recordInstallFailure(ctx, `Skill "${skill.id}" failed (see logs above)`);
         }
+      }
+
+      for (const ids of Object.values(sameAsReported)) {
+        recordInstallFailure(
+          ctx,
+          `${ids.length} skill(s) not installed because of the problem above: ${ids.join(', ')}`,
+        );
       }
 
       const failedInTask = ctx.failed - failedBefore;
