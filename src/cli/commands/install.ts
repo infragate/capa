@@ -41,6 +41,7 @@ export async function installCommand(
   let passthrough = false;
   let persistProviders = true;
   let dryRun = false;
+  let upgrade: true | string[] | undefined;
   let lockWaitMs = 60_000;
   if (typeof envFileOrOptions === 'object' && envFileOrOptions !== null) {
     envFile = envFileOrOptions.envFile;
@@ -57,6 +58,7 @@ export async function installCommand(
     passthrough = !!envFileOrOptions.passthrough;
     if (envFileOrOptions.persistProviders === false) persistProviders = false;
     dryRun = !!envFileOrOptions.dryRun;
+    upgrade = envFileOrOptions.upgrade;
     if (envFileOrOptions.lockWaitMs !== undefined) lockWaitMs = envFileOrOptions.lockWaitMs;
   } else {
     envFile = envFileOrOptions;
@@ -89,6 +91,7 @@ export async function installCommand(
       skipCredentialOpen,
       persistProviders,
       dryRun,
+      upgrade,
       lockWaitMs,
       // Only refuse wrap cwd when the caller did not pass an explicit projectPath
       // (wrap itself always passes one).
@@ -114,6 +117,7 @@ async function installCommandBody(opts: {
   persistProviders: boolean;
   refuseWrapCwd: boolean;
   dryRun: boolean;
+  upgrade: true | string[] | undefined;
   lockWaitMs: number;
 }): Promise<void> {
   const {
@@ -126,6 +130,7 @@ async function installCommandBody(opts: {
     persistProviders,
     refuseWrapCwd,
     dryRun,
+    upgrade,
   } = opts;
   const projectPath = opts.projectPath;
   const identityPath = opts.identityPath;
@@ -195,6 +200,7 @@ async function installCommandBody(opts: {
           envFile,
           flagProvider,
           noCache,
+          upgrade,
           persistProviders,
           skipPrerequisites,
           skipCredentialOpen,

@@ -3,12 +3,12 @@ import type { CapaDatabase } from "../db/database";
 import type { ArrayCapabilitySection } from "../shared/capabilities";
 import { parseCapabilitiesFile, parseCapabilitiesText } from "../shared/capabilities";
 import {
+	approveFromUi,
+	approveSurface,
 	collectExecutableSurface,
-	type ExecutableSurface,
 	fingerprintExecutableSurface,
 	readConfirmedFingerprint,
 	unconfirmedSurface,
-	writeConfirmedFingerprint,
 } from "../shared/executable-surface";
 import { detectCapabilitiesFile } from "../shared/paths";
 import type { RegistryManager } from "../shared/registries/manager";
@@ -73,19 +73,10 @@ export interface CapabilitiesRouteDeps {
 /** Header carrying the executable-surface fingerprint the user confirmed in the UI. */
 export const CONFIRM_SURFACE_HEADER = "x-capa-confirm-surface";
 
-function surfaceEntries(surface: ExecutableSurface): Set<string> {
-	const out = new Set<string>();
-	for (const [kind, items] of Object.entries(surface)) {
-		for (const item of items as unknown[]) out.add(`${kind}:${JSON.stringify(item)}`);
-	}
-	return out;
-}
-
 /**
- * Decide whether a save may run commands the user hasn't confirmed (D4): the
- * same executable-surface check `capa install` prompts for. A save that only
- * removes things from an already confirmed surface, or leaves nothing to run,
- * is recorded without asking. Returns what to show the user, or null.
+ * Decide whether a save may run commands the user hasn't approved (D4): the
+ * same per-command check `capa install` prompts for. Removing commands, or
+ * keeping already approved ones, never asks. Returns what to show, or null.
  */
 export async function checkExecutableSurface(
 	projectId: string,
@@ -93,30 +84,25 @@ export async function checkExecutableSurface(
 	guard: { before: string; confirm: string | null },
 	format: CapabilitiesFormat,
 ): Promise<{ fingerprint: string; surface: string } | null> {
-	const unconfirmed = unconfirmedSurface(projectId, next);
-	if (!unconfirmed) return null;
-	const { fingerprint, surface, entries } = unconfirmed;
-
-	let noNewEntries = false;
-	const confirmed = readConfirmedFingerprint(projectId);
-	if (confirmed) {
+	// Confirm files from before per-command approval hold one fingerprint for
+	// the whole list: if the file before this save matches it, its commands
+	// were approved, so removing one doesn't ask again.
+	const legacy = readConfirmedFingerprint(projectId);
+	if (legacy) {
 		try {
-			const before = collectExecutableSurface(
-				parseCapabilitiesText(guard.before, format),
-			);
-			if (fingerprintExecutableSurface(before) === confirmed) {
-				const known = surfaceEntries(before);
-				noNewEntries = [...surfaceEntries(entries)].every((e) => known.has(e));
-			}
+			const before = collectExecutableSurface(parseCapabilitiesText(guard.before, format));
+			if (fingerprintExecutableSurface(before) === legacy) approveSurface(projectId, before);
 		} catch {
-			// An unparsable previous file confirms nothing.
+			// An unparsable previous file approves nothing.
 		}
 	}
-	if (noNewEntries || guard.confirm === fingerprint) {
-		writeConfirmedFingerprint(projectId, fingerprint);
+	const unconfirmed = unconfirmedSurface(projectId, next);
+	if (!unconfirmed) return null;
+	if (guard.confirm === unconfirmed.fingerprint) {
+		approveFromUi(projectId, next);
 		return null;
 	}
-	return { fingerprint, surface };
+	return { fingerprint: unconfirmed.fingerprint, surface: unconfirmed.surface };
 }
 
 export async function resolveCapabilitiesFile(projectPath: string): Promise<{

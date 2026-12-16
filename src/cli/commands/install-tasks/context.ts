@@ -123,6 +123,12 @@ export interface InstallOptions {
    */
   dryRun?: boolean;
   /**
+   * `capa upgrade`: drop the lock pins for these ids (`true` = every pin)
+   * before resolving, so floating requests move to the newest allowed version.
+   * Unlike `noCache`, the on-disk cache is kept.
+   */
+  upgrade?: true | string[];
+  /**
    * How long to wait for another apply of this project (the Web UI, another
    * install) before giving up. Default 60 s; wrap live re-apply waits longer
    * so a slow UI apply never leaves the shadow stale.

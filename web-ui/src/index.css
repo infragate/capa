@@ -185,6 +185,32 @@
   border-color: hsl(var(--badge-hue) 55% 48% / 0.2);
 }
 
+/* Provider badges: brand color per theme (set inline when readable), neutral otherwise */
+.provider-badge {
+  --brand-fg: var(--brand-on-dark, var(--text-secondary));
+  background: color-mix(in srgb, var(--brand-fg) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--brand-fg) 30%, transparent);
+  color: var(--text-primary);
+}
+
+:root[data-theme="light"] .provider-badge {
+  --brand-fg: var(--brand-on-light, var(--text-secondary));
+}
+
+:root[data-theme="light"] .provider-icon {
+  --brand-icon: var(--brand-on-light);
+}
+
+/* Black/white marks flip to the theme text color rather than a grey. */
+.provider-icon {
+  --brand-icon: var(--brand-on-dark);
+  display: inline-block;
+  flex-shrink: 0;
+  background-color: var(--brand-icon, var(--text-primary));
+  -webkit-mask: var(--provider-icon) center / contain no-repeat;
+  mask: var(--provider-icon) center / contain no-repeat;
+}
+
 /* Syntax highlighting – shell commands */
 .sh-bin  { color: var(--accent-primary); font-weight: 600; }
 .sh-sub  { color: #a78bfa; }

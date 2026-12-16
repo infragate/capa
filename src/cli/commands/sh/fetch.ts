@@ -1,6 +1,6 @@
 import { resolve } from 'path';
 import { getDatabasePath, loadSettings } from '../../../shared/config';
-import { trustStdioServers } from '../../../shared/stdio-allowlist';
+import { trustServersIfConfirmed } from '../../../shared/executable-surface';
 import { CapaDatabase } from '../../../db/database';
 import type { Capabilities } from '../../../types/capabilities';
 import { isUnderWrapWorkspacesDir } from '../../../shared/workspaces/paths';
@@ -73,7 +73,7 @@ async function ensureProjectConfigured(
     db.close();
   }
 
-  trustStdioServers(projectId, capabilities.servers ?? []);
+  trustServersIfConfirmed(projectId, capabilities);
 
   const response = await fetch(`${serverUrl}/api/projects/${encodeURIComponent(projectId)}/configure`, {
     method: 'POST',

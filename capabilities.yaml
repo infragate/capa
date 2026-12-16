@@ -1,0 +1,101 @@
+# Capabilities for working on capa itself. Run `capa install` in the repo root.
+# Generated files (AGENTS.md, .claude/, .cursor/, .mcp.json) are gitignored.
+providers:
+  - claude-code
+  - cursor
+
+options:
+  toolExposure: search
+  requiresCommands:
+    - cli: bun
+      description: capa is built and tested with Bun. Install from https://bun.sh.
+    - cli: gh
+      description: >-
+        GitHub CLI, for issues, pull requests and CI runs. Install from
+        https://cli.github.com.
+
+agents:
+  base:
+    type: local
+    path: CONTRIBUTING.md
+  additional:
+    - id: capa-workflow
+      type: inline
+      content: |
+        ## Working on capa
+
+        - Branch from `develop` and open pull requests against `develop`. `main` only
+          moves on releases.
+        - Before pushing: `bunx tsc --noEmit`, `bunx tsc --noEmit -p web-ui/tsconfig.json`,
+          and `bun test` for the areas you touched.
+        - CI runs the tests on Ubuntu, Windows and macOS. Keep paths, shells and line
+          endings cross-platform.
+        - The skills in `skills/` ship to users (`infragate/capa@capabilities-manager`).
+          When capa behavior changes, update them in the same pull request.
+
+skills:
+  # capa's own skills, read from this checkout so edits show up right away.
+  - id: capabilities-manager
+    type: local
+    def:
+      path: skills/capabilities-manager
+  - id: bootstrap
+    type: local
+    def:
+      path: skills/bootstrap
+  - id: skill-creator
+    type: github
+    def:
+      repo: anthropics/skills@skill-creator
+      description: Write and evaluate skills, including evals like the ones in skills/*/evals
+  - id: typescript-advanced-types
+    type: github
+    def:
+      repo: wshobson/agents@typescript-advanced-types
+      description: Generics, conditional, mapped and template literal types for strict TypeScript
+  - id: frontend-design
+    type: github
+    def:
+      repo: anthropics/skills@frontend-design
+      description: Design guidance for the web UI in web-ui/
+
+servers:
+  - id: sharecube
+    type: mcp
+    description: ShareCube, for publishing design docs and reviews as shareable artifacts.
+    def:
+      url: https://app.sharecube.io/mcp
+
+rules:
+  - id: capabilities-schema
+    type: inline
+    description: Changing the capabilities file schema
+    appliesTo:
+      - src/shared/capabilities.ts
+    content: |
+      Every field in the zod schema needs a `.meta({ description })`, written to the
+      conventions in the comment above `capabilitiesSchema`. A test fails on any field
+      without one. After changing the schema, run `bun run schema` and commit both
+      `schema/capabilities.schema.json` and `schema/configuration.md`.
+
+  - id: provider-entries
+    type: inline
+    description: Adding or changing a provider integration
+    appliesTo:
+      - src/shared/providers/entries/**
+    content: |
+      Ground every path and format in the provider's own docs and link them in a
+      comment next to the field. Update `docs/providers/<id>.md` and the table in
+      `docs/providers/README.md` in the same change, and extend
+      `src/shared/providers/__tests__/registry.test.ts`. Wrap (`src/cli/utils/wrap`)
+      derives its shadow workspace from these entries, so run its tests too.
+
+  - id: web-ui
+    type: inline
+    description: Working on the web UI
+    appliesTo:
+      - web-ui/**
+    content: |
+      The web UI is React + Tailwind + shadcn, served by the capa server. Typecheck it
+      with `bunx tsc --noEmit -p web-ui/tsconfig.json` and build it with
+      `bun run build:web` (the server and CI need the build).

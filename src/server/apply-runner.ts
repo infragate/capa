@@ -2,10 +2,7 @@ import { readFileSync } from "fs";
 import { applyProject } from "../cli/commands/install-tasks/apply";
 import type { CapaDatabase } from "../db/database";
 import { parseCapabilitiesText } from "../shared/capabilities";
-import {
-	unconfirmedSurface,
-	writeConfirmedFingerprint,
-} from "../shared/executable-surface";
+import { approveFromUi, unconfirmedSurface } from "../shared/executable-surface";
 import { logger } from "../shared/logger";
 import { computeInstallFingerprint } from "../shared/install-fingerprint";
 import { detectCapabilitiesFile } from "../shared/paths";
@@ -414,11 +411,10 @@ export async function dispatchApply(
 		const file = await detectCapabilitiesFile(project.path);
 		if (file) {
 			let unconfirmed: ReturnType<typeof unconfirmedSurface> = null;
+			let parsed: Capabilities | null = null;
 			try {
-				unconfirmed = unconfirmedSurface(
-					projectId,
-					parseCapabilitiesText(readFileSync(file.path, "utf8"), file.format),
-				);
+				parsed = parseCapabilitiesText(readFileSync(file.path, "utf8"), file.format);
+				unconfirmed = unconfirmedSurface(projectId, parsed);
 			} catch {
 				// An unparsable file fails in the apply itself, with the parse error.
 			}
@@ -434,7 +430,7 @@ export async function dispatchApply(
 						{ status: 409 },
 					);
 				}
-				writeConfirmedFingerprint(projectId, unconfirmed.fingerprint);
+				if (parsed) approveFromUi(projectId, parsed);
 			}
 		}
 		return Response.json({

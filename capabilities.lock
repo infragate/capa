@@ -1,0 +1,30 @@
+version: 1
+generator: capa@2.2.4-dev.242+efca9d9-dirty
+generatedAt: '2026-12-15T22:56:31.216Z'
+skills:
+  - id: frontend-design
+    source: github
+    repo: anthropics/skills
+    skillName: frontend-design
+    requestedVersion: null
+    requestedRef: null
+    resolvedRef: c82f95bc9d46711013adb11f692bcd915f559ce0
+    resolvedVersion: null
+  - id: skill-creator
+    source: github
+    repo: anthropics/skills
+    skillName: skill-creator
+    requestedVersion: null
+    requestedRef: null
+    resolvedRef: c82f95bc9d46711013adb11f692bcd915f559ce0
+    resolvedVersion: null
+  - id: typescript-advanced-types
+    source: github
+    repo: wshobson/agents
+    skillName: typescript-advanced-types
+    requestedVersion: null
+    requestedRef: null
+    resolvedRef: ec7a90c03fcb6a453bf79e14de611b23d04c1c53
+    resolvedVersion: null
+plugins: []
+hooks: []

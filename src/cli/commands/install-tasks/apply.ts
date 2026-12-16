@@ -25,6 +25,8 @@ export interface ApplyProjectOptions {
   envFile?: string | boolean;
   flagProvider?: string;
   noCache?: boolean;
+  /** `capa upgrade`: drop these lock pins (`true` = all) before resolving. */
+  upgrade?: true | string[];
   /** Store the resolved providers as the project's selection (not for wrap). */
   persistProviders?: boolean;
   skipPrerequisites?: boolean;
@@ -99,6 +101,7 @@ export async function applyProject(
     if (noCache && existingLockfile?.providerConfig) {
       lockBuilder.setProviderConfig(existingLockfile.providerConfig);
     }
+    if (opts.upgrade) lockBuilder.forget(opts.upgrade === true ? undefined : opts.upgrade);
 
     // Always store the real project path for MCP tool cwd / identity.
     db.upsertProject({ id: projectId, path: identityPath });
