@@ -1,11 +1,7 @@
 import type { CapaDatabase } from "../db/database";
 import { parseCapabilitiesFile } from "../shared/capabilities";
 import { detectCapabilitiesFile } from "../shared/paths";
-import { trustStdioServers } from "../shared/stdio-allowlist";
-import type {
-	Capabilities,
-	MCPServer,
-} from "../types/capabilities";
+import type { Capabilities } from "../types/capabilities";
 import { clientErrorMessage } from "./http-error";
 import { matchRoute } from "./match-route";
 import { redactErrorDetail } from "./secret-redaction";
@@ -15,12 +11,6 @@ import type { SessionManager } from "./session-manager";
 import { resolveSkillContentById } from "./skill-content";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
-
-/** Record stdio launch approval from authored defs (secret pointers, not resolved values). */
-function trustAuthoredStdioServer(projectId: string, server: MCPServer): void {
-	if (!server.def?.cmd) return;
-	trustStdioServers(projectId, [server]);
-}
 
 export interface McpMetaRouteDeps {
 	db: CapaDatabase;
@@ -143,8 +133,8 @@ export async function handleSetServerEnabled(
 		}
 
 		if (body.enabled) {
-			trustAuthoredStdioServer(projectId, server);
-
+			// Enabling never approves a launch command: an unapproved server
+			// comes back connected:false with "run capa install" below.
 			deps.mcpServerState.setEnabled(projectId, serverId, true);
 
 			try {

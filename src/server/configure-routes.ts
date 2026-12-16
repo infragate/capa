@@ -9,7 +9,7 @@ import {
 	expandServerExposedTools,
 	serversWithExposePolicy,
 } from "../shared/server-tool-exposure";
-import { trustStdioServers } from "../shared/stdio-allowlist";
+import { isStdioTrusted } from "../shared/stdio-allowlist";
 import { projectUiUrl } from "../shared/ui-urls";
 import { mcpServerIdsPendingCredentials } from "../shared/secret-value";
 import { extractRequiredVariables } from "../shared/variable-resolver";
@@ -150,7 +150,6 @@ async function refreshExposedTools(
 		return { capabilities, warnings: [] };
 	}
 
-	trustStdioServers(projectId, capabilities.servers ?? []);
 	const expanded = await expandServerExposedTools(capabilities, (serverId) =>
 		mcpServer.listServerTools(serverId, capabilities, {
 			connect: true,
@@ -400,8 +399,6 @@ export async function runProjectConfigure(
 
 	// -- Tool validation (parallel per server) --------------------------
 	apiLogger.info("Validating tools...");
-	// Trust authored defs only — never resolve secrets into the allowlist fingerprint.
-	trustStdioServers(projectId, capabilitiesToUse.servers ?? []);
 	let toolValidationResults: any[] = [];
 	try {
 		const mcpServer = deps.getOrCreateMCPServer(projectId);
@@ -427,7 +424,11 @@ export async function runProjectConfigure(
 				.map((r) => r.serverId),
 		);
 		const pendingCandidates = (capabilitiesToUse.servers ?? []).filter(
-			(s) => failedServerIds.has(s.id) && !pendingServerIds.has(s.id),
+			(s) =>
+				failedServerIds.has(s.id) &&
+				!pendingServerIds.has(s.id) &&
+				// Resolving an unapproved def would run its `fromCommand` secrets.
+				isStdioTrusted(projectId, s.def),
 		);
 		if (project && pendingCandidates.length > 0) {
 			for (const id of await mcpServerIdsPendingCredentials(pendingCandidates, {

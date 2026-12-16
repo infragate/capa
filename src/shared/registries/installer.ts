@@ -20,7 +20,11 @@ import { getManagedRegistriesDir } from "../config";
 import { getGitProvider } from "../git-providers/registry";
 import { assertSafeRepoPath } from "../repo-file";
 import { parseRepoString } from "../repo-string";
-import { assertPublicHttpsUrl } from "../safe-remote-url";
+import {
+	assertPublicHttpsUrl,
+	fetchCheckingRedirects,
+	readTextCapped,
+} from "../safe-remote-url";
 import {
 	assertBundledAdapterPin,
 	bundledAdapterPin,
@@ -567,6 +571,8 @@ function findAdapterDirsByBasename(root: string, wanted: string): string[] {
 	return out;
 }
 
+const MAX_ADAPTER_BYTES = 2 * 1024 * 1024;
+
 async function fetchAdapterFromUrl(
 	url: string,
 	authFetch: AuthenticatedFetch,
@@ -586,11 +592,14 @@ async function fetchAdapterFromUrl(
 		);
 	}
 
-	await assertPublicHttpsUrl(url);
-
 	let response: Response;
 	try {
-		response = await authFetch.fetch(url);
+		response = await fetchCheckingRedirects(
+			url,
+			{},
+			assertPublicHttpsUrl,
+			(u, init) => authFetch.fetch(u, init),
+		);
 	} catch (err: any) {
 		throw new Error(`Failed to fetch ${url}: ${err?.message ?? err}`);
 	}
@@ -599,7 +608,12 @@ async function fetchAdapterFromUrl(
 			`Failed to fetch ${url}: ${response.status} ${response.statusText}`,
 		);
 	}
-	const content = await response.text();
+	let content: string;
+	try {
+		content = await readTextCapped(response, MAX_ADAPTER_BYTES);
+	} catch (err: any) {
+		throw new Error(`Adapter fetched from ${url}: ${err?.message ?? err}`);
+	}
 	if (!content.trim()) {
 		throw new Error(`Adapter fetched from ${url} is empty.`);
 	}

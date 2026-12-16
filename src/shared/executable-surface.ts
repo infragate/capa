@@ -7,6 +7,7 @@ import type { Plugin } from '../types/plugin';
 import { getCapaDir } from './config';
 import { stripHttpUrlUserinfo } from './git-url';
 import { secretValueMapForFingerprint } from './secret-value';
+import { trustStdioServers } from './stdio-allowlist';
 
 export interface SurfaceServer {
   id: string;
@@ -231,25 +232,120 @@ function confirmFile(projectId: string): string {
   return join(getCapaDir(), 'install-confirm', `${projectId}.json`);
 }
 
-export function readConfirmedFingerprint(projectId: string): string | null {
+interface ConfirmState {
+  /** Whole surface last confirmed (older capa versions only stored this). */
+  fingerprint: string | null;
+  /** Every surface entry the user has approved, by entry fingerprint. */
+  approved: Set<string> | null;
+}
+
+function readConfirmState(projectId: string): ConfirmState {
   try {
     const parsed = JSON.parse(readFileSync(confirmFile(projectId), 'utf8')) as {
       fingerprint?: unknown;
+      approved?: unknown;
     };
-    return typeof parsed.fingerprint === 'string' ? parsed.fingerprint : null;
+    return {
+      fingerprint: typeof parsed.fingerprint === 'string' ? parsed.fingerprint : null,
+      approved: Array.isArray(parsed.approved)
+        ? new Set(parsed.approved.filter((v): v is string => typeof v === 'string'))
+        : null,
+    };
   } catch {
-    return null;
+    return { fingerprint: null, approved: null };
   }
 }
 
-export function writeConfirmedFingerprint(projectId: string, fingerprint: string): void {
+function writeConfirmState(
+  projectId: string,
+  fingerprint: string,
+  approved: Set<string> | null,
+): void {
   const dir = join(getCapaDir(), 'install-confirm');
   mkdirSync(dir, { recursive: true });
   const path = confirmFile(projectId);
-  writeFileSync(path, JSON.stringify({ fingerprint }), { mode: 0o600 });
+  writeFileSync(path, JSON.stringify(approved ? { fingerprint, approved: [...approved] } : { fingerprint }), { mode: 0o600 });
   try {
     chmodSync(path, 0o600);
   } catch {
     // best-effort on platforms that don't support chmod
   }
+}
+
+export function readConfirmedFingerprint(projectId: string): string | null {
+  return readConfirmState(projectId).fingerprint;
+}
+
+/** Approve every entry of `surface` (and remember it as the last confirmed surface). */
+export function approveSurface(projectId: string, surface: ExecutableSurface): void {
+  const approved = readConfirmState(projectId).approved ?? new Set<string>();
+  for (const key of surfaceEntryKeys(surface)) approved.add(key);
+  writeConfirmState(projectId, fingerprintExecutableSurface(surface), approved);
+}
+
+/** @deprecated Use approveSurface; kept so callers that only know the fingerprint still work. */
+export function writeConfirmedFingerprint(projectId: string, fingerprint: string): void {
+  const state = readConfirmState(projectId);
+  writeConfirmState(projectId, fingerprint, state.approved);
+}
+
+type SurfaceList = keyof ExecutableSurface;
+
+/** One fingerprint per command, so approving one never depends on the rest of the list. */
+function entryKey(list: SurfaceList, entry: unknown): string {
+  return createHash('sha256').update(JSON.stringify([list, entry])).digest('hex');
+}
+
+function surfaceEntryKeys(surface: ExecutableSurface): string[] {
+  return (Object.keys(surface) as SurfaceList[]).flatMap((list) =>
+    (surface[list] as unknown[]).map((entry) => entryKey(list, entry)),
+  );
+}
+
+/**
+ * The part of `surface` the user hasn't approved yet. A command is asked about
+ * once, the first time it shows up (or changes); removing one never asks.
+ */
+export function pendingSurface(projectId: string, surface: ExecutableSurface): ExecutableSurface {
+  const state = readConfirmState(projectId);
+  // Older confirm files hold only the whole-surface fingerprint: if it still
+  // matches, everything listed was approved.
+  if (!state.approved && state.fingerprint === fingerprintExecutableSurface(surface)) {
+    return emptySurface();
+  }
+  const approved = state.approved ?? new Set<string>();
+  const pending = emptySurface();
+  for (const list of Object.keys(surface) as SurfaceList[]) {
+    (pending[list] as unknown[]) = (surface[list] as unknown[]).filter(
+      (entry) => !approved.has(entryKey(list, entry)),
+    );
+  }
+  return pending;
+}
+
+export function isSurfaceEmpty(surface: ExecutableSurface): boolean {
+  return Object.values(surface).every((items) => items.length === 0);
+}
+
+function emptySurface(): ExecutableSurface {
+  return { servers: [], hooks: [], formatters: [], plugins: [], commandTools: [], secretCommands: [] };
+}
+
+/**
+ * Record launch approval for the servers whose commands the user already
+ * approved (`capa install`). Paths that can't ask (`capa sh`, `capa init` on
+ * an existing file) use this, so a new command stays unapproved until
+ * `capa install` shows it. Returns false when something is still pending.
+ */
+export function trustServersIfConfirmed(projectId: string, capabilities: Capabilities): boolean {
+  const pending = pendingSurface(projectId, collectExecutableSurface(capabilities));
+  const blocked = new Set([
+    ...pending.servers.map((s) => s.id),
+    ...pending.secretCommands.map((s) => s.serverId),
+  ]);
+  trustStdioServers(
+    projectId,
+    (capabilities.servers ?? []).filter((s) => !blocked.has(s.id)),
+  );
+  return isSurfaceEmpty(pending);
 }

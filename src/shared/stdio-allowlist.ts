@@ -26,6 +26,12 @@ export function stdioLaunchFingerprint(def: MCPServerDefinition): string {
 		args: def.args ?? null,
 		cwd: def.cwd ?? null,
 		env: sortedEnv(secretValueMapForFingerprint(def.env)),
+		// Only remote servers carry these; leaving them out otherwise keeps
+		// fingerprints recorded for stdio servers valid.
+		...(def.url ? { url: def.url } : {}),
+		...(def.headers
+			? { headers: sortedEnv(secretValueMapForFingerprint(def.headers)) }
+			: {}),
 	});
 	// Launch-config fingerprint for the local stdio allowlist — not password
 	// storage or verification. Fast SHA-256 is appropriate here.
@@ -52,17 +58,35 @@ function readFingerprints(projectId: string): Set<string> {
 	}
 }
 
+function hasSecretCommand(def: MCPServerDefinition): boolean {
+	return [def.env, def.headers].some(
+		(record) =>
+			record !== undefined &&
+			Object.values(record).some(
+				(value) =>
+					typeof value === "object" && value !== null && "fromCommand" in value,
+			),
+	);
+}
+
+/** True when connecting runs something locally: a stdio command or a `fromCommand` secret. */
+export function needsLaunchApproval(def: MCPServerDefinition): boolean {
+	return Boolean(def.cmd) || hasSecretCommand(def);
+}
+
 /**
- * HTTP MCP servers are not spawned locally. Stdio servers must be recorded by
- * a local CLI install/configure before the server process will spawn them.
- * Callers must pass the authored (unresolved) definition so fingerprints stay
- * stable across secret rotation.
+ * A server that runs something locally (see needsLaunchApproval) must be
+ * recorded by the CLI after the user confirms it (`capa install`, `capa init`)
+ * before the server process connects to it. The server never records one
+ * itself, so a capabilities file changed on disk (git pull, checkout) can't
+ * run new commands unconfirmed. Callers must pass the authored (unresolved)
+ * definition so fingerprints stay stable across secret rotation.
  */
 export function isStdioTrusted(
 	projectId: string,
 	def: MCPServerDefinition,
 ): boolean {
-	if (!def.cmd) return true;
+	if (!needsLaunchApproval(def)) return true;
 	return readFingerprints(projectId).has(stdioLaunchFingerprint(def));
 }
 
@@ -72,7 +96,7 @@ export function trustStdioServers(
 ): void {
 	const fingerprints = readFingerprints(projectId);
 	for (const server of servers) {
-		if (server.def?.cmd) {
+		if (server.def && needsLaunchApproval(server.def)) {
 			fingerprints.add(stdioLaunchFingerprint(server.def));
 		}
 	}
