@@ -9,6 +9,15 @@ import type { InstallErrorMode } from './install-error-policy';
 
 export type SkillInstallOutcome = 'installed' | 'skipped' | 'failed';
 
+/**
+ * OAuth detection and tool validation for the project (POST /configure).
+ * The CLI calls the server over HTTP; the server passes runProjectConfigure.
+ */
+export type ConfigureFn = (
+  capabilities: Capabilities,
+  onProgress: (event: Record<string, unknown>) => void,
+) => Promise<Record<string, unknown>>;
+
 export interface InstallCtx {
   projectPath: string;
   sourceProjectPath?: string;
@@ -42,7 +51,11 @@ export interface InstallCtx {
   lockBuilder: LockfileBuilder;
   lockfileLocation?: LockfileLocation;
   configureResult?: Record<string, unknown>;
+  /** Configure implementation; the HTTP client for the running server when unset. */
+  configure?: ConfigureFn;
   mcpUrl: string;
+  /** Providers (display names) whose MCP config this install wrote or changed. */
+  mcpConfigChanged?: string[];
   ruleBodies?: Map<string, string>;
   /** capa-owned provider settings before this install changed them (rollback on lockfile failure). */
   providerConfigBefore?: LockProviderConfigEntry[];
@@ -115,6 +128,12 @@ export interface InstallOptions {
    * Unlike `noCache`, the on-disk cache is kept.
    */
   upgrade?: true | string[];
+  /**
+   * How long to wait for another apply of this project (the Web UI, another
+   * install) before giving up. Default 60 s; wrap live re-apply waits longer
+   * so a slow UI apply never leaves the shadow stale.
+   */
+  lockWaitMs?: number;
 }
 
 export type GetRepoSnapshotFn = (

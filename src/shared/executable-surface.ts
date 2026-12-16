@@ -228,7 +228,8 @@ export function formatExecutableSurface(surface: ExecutableSurface): string {
   return lines.join('\n');
 }
 
-function confirmFile(projectId: string): string {
+/** Where the confirmed executable-surface fingerprint for a project lives. */
+export function confirmFile(projectId: string): string {
   return join(getCapaDir(), 'install-confirm', `${projectId}.json`);
 }
 
@@ -348,4 +349,31 @@ export function trustServersIfConfirmed(projectId: string, capabilities: Capabil
     (capabilities.servers ?? []).filter((s) => !blocked.has(s.id)),
   );
   return isSurfaceEmpty(pending);
+}
+
+/**
+ * What `capabilities` would run that the user hasn't approved for this project
+ * (the Web UI's confirm step), or null when nothing new would run.
+ */
+export function unconfirmedSurface(
+  projectId: string,
+  capabilities: Capabilities,
+): { fingerprint: string; surface: string; entries: ExecutableSurface } | null {
+  const pending = pendingSurface(projectId, collectExecutableSurface(capabilities));
+  if (isSurfaceEmpty(pending)) return null;
+  return {
+    fingerprint: fingerprintExecutableSurface(pending),
+    surface: formatExecutableSurface(pending),
+    entries: pending,
+  };
+}
+
+/**
+ * The user confirmed `capabilities` in the Web UI: an explicit approval, like
+ * answering the `capa install` prompt. Records every command and trusts the
+ * approved stdio servers so the apply can start them.
+ */
+export function approveFromUi(projectId: string, capabilities: Capabilities): void {
+  approveSurface(projectId, collectExecutableSurface(capabilities));
+  trustServersIfConfirmed(projectId, capabilities);
 }

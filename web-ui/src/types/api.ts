@@ -302,8 +302,43 @@ export interface VariablesResponse {
   values?: Record<string, string>;
 }
 
+/** Outcome of applying the saved capabilities to the project (server ApplyResult). */
+export interface ApplyResult {
+  applyId: string;
+  ok: boolean;
+  completed: boolean;
+  added: number;
+  failed: number;
+  skipped: number;
+  errors: string[];
+  warnings: string[];
+  notices: string[];
+  needsCredentials: boolean;
+  missingVariables: string[];
+  oauth2Servers: Array<{ serverId: string; isConnected: boolean }>;
+  finishedAt: number;
+}
+
+export interface ApplyProgressEvent {
+  applyId: string;
+  task: string;
+  output?: string;
+}
+
+export interface ApplyStatus {
+  running: boolean;
+  queued: boolean;
+  applyId?: string;
+  task?: string;
+  last?: ApplyResult;
+  /** The project differs from what was last applied (e.g. edited on disk). */
+  pending: boolean;
+}
+
 export interface CapabilitiesMutationResponse {
   success: boolean;
+  /** The apply this save started (progress comes over the project event stream). */
+  applyId?: string;
   needsCredentials?: boolean;
   missingVars?: string[];
   oauth2Servers?: string[];

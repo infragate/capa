@@ -5,6 +5,7 @@ import { IntegrationsPage } from './pages/IntegrationsPage';
 import { RegistriesPage } from './pages/RegistriesPage';
 import { RegistrySettingsPage } from './features/registries/admin/RegistrySettingsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { SurfaceConfirmDialog } from './components/common/SurfaceConfirmDialog';
 
 export function App() {
   return (
@@ -18,6 +19,7 @@ export function App() {
         <Route path="/ui/registries/settings" element={<RegistrySettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
+      <SurfaceConfirmDialog />
     </BrowserRouter>
   );
 }

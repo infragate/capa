@@ -1,4 +1,5 @@
 import type { Task } from '../../ui';
+import { BlockedPhraseError } from '../../../shared/skill-security';
 import { createAuthenticatedFetch, AuthenticatedFetch } from '../../../shared/authenticated-fetch';
 import { installAgentsFile } from '../../utils/agents-file/index';
 import type { CachePlatform } from '../../../shared/cache';
@@ -30,6 +31,7 @@ export function installAgentInstructionsTask(): Task<InstallCtx> {
           repoFetchCtx,
         );
       } catch (err: any) {
+        if (err instanceof BlockedPhraseError) throw err;
         raiseInstallError(
           ctx,
           `Failed to install agent instructions files: ${err.message}`,

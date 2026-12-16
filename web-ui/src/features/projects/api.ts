@@ -16,6 +16,7 @@ import type {
   AgentFileConfig,
   ActivityResponse,
   ActivityStats,
+  ApplyStatus,
 } from '../../types/api';
 
 export const projectsApi = {
@@ -26,6 +27,13 @@ export const projectsApi = {
 
   delete: (projectId: string) =>
     api.delete<ActionResponse>(`/api/projects/${encodeURIComponent(projectId)}`),
+
+  getApplyStatus: (projectId: string) =>
+    api.get<ApplyStatus>(`/api/projects/${encodeURIComponent(projectId)}/apply`),
+
+  /** Apply the saved capabilities now (OAuth checks and tool validation included). */
+  apply: (projectId: string) =>
+    api.post<{ applyId: string }>(`/api/projects/${encodeURIComponent(projectId)}/apply`),
 
   getVariables: (projectId: string) =>
     api.get<VariablesResponse>(`/api/projects/${encodeURIComponent(projectId)}/variables`),

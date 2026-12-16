@@ -1,6 +1,8 @@
+import { readFileSync, writeFileSync } from "fs";
 import type { CapaDatabase } from "../db/database";
 import type { ArrayCapabilitySection } from "../shared/capabilities";
-import { parseCapabilitiesFile } from "../shared/capabilities";
+import { parseCapabilitiesFile, parseCapabilitiesText } from "../shared/capabilities";
+import { approveFromUi, unconfirmedSurface } from "../shared/executable-surface";
 import { detectCapabilitiesFile } from "../shared/paths";
 import type { RegistryManager } from "../shared/registries/manager";
 import type { Capabilities, CapabilitiesFormat } from "../types/capabilities";
@@ -52,6 +54,36 @@ export interface CapabilitiesRouteDeps {
 	markSelfWrite?: (projectId: string) => void;
 	/** Notify live UI clients after a successful write+configure. */
 	notifyChanged?: (projectId: string) => void;
+	/** Apply the saved file to the project (like `capa install`); returns the apply id. */
+	scheduleApply?: (projectId: string) => string;
+	/**
+	 * Set by the dispatcher for writes: the file before the write, and the
+	 * executable-surface fingerprint the user confirmed for this request.
+	 */
+	surfaceGuard?: { before: string; confirm: string | null };
+}
+
+/** Header carrying the executable-surface fingerprint the user confirmed in the UI. */
+export const CONFIRM_SURFACE_HEADER = "x-capa-confirm-surface";
+
+/**
+ * Decide whether a save may run commands the user hasn't approved (D4): the
+ * same per-command check `capa install` prompts for. Removing commands, or
+ * keeping already approved ones, never asks. Returns what to show, or null.
+ */
+export async function checkExecutableSurface(
+	projectId: string,
+	next: Capabilities,
+	guard: { before: string; confirm: string | null },
+	_format: CapabilitiesFormat,
+): Promise<{ fingerprint: string; surface: string } | null> {
+	const unconfirmed = unconfirmedSurface(projectId, next);
+	if (!unconfirmed) return null;
+	if (guard.confirm === unconfirmed.fingerprint) {
+		approveFromUi(projectId, next);
+		return null;
+	}
+	return { fingerprint: unconfirmed.fingerprint, surface: unconfirmed.surface };
 }
 
 export async function resolveCapabilitiesFile(projectPath: string): Promise<{
@@ -139,12 +171,35 @@ export async function afterWrite(
 ): Promise<Response> {
 	deps.markSelfWrite?.(projectId);
 	const caps = await parseCapabilitiesFile(path, format);
+	if (deps.surfaceGuard) {
+		const unconfirmed = await checkExecutableSurface(
+			projectId,
+			caps,
+			deps.surfaceGuard,
+			format,
+		);
+		if (unconfirmed) {
+			// Put the file back: nothing new runs until the user confirms.
+			deps.markSelfWrite?.(projectId);
+			writeFileSync(path, deps.surfaceGuard.before);
+			return jsonOk(
+				{
+					error: "This change runs new commands. Confirm to save it.",
+					needsConfirmation: true,
+					...unconfirmed,
+				},
+				409,
+			);
+		}
+	}
 	const apply = deps.refreshCapabilities ?? deps.configure;
 	const configureResult = await apply(projectId, caps);
+	const applyId = deps.scheduleApply?.(projectId);
 	deps.notifyChanged?.(projectId);
 	return jsonOk({
 		success: true,
 		...configureResult,
+		...(applyId ? { applyId } : {}),
 	});
 }
 
@@ -164,12 +219,15 @@ export async function afterReorderWrite(
 	const caps = await parseCapabilitiesFile(path, format);
 	const refresh = deps.refreshCapabilities ?? deps.configure;
 	const result = await refresh(projectId, caps);
+	// Order matters for rules and agent instructions.
+	const applyId = deps.scheduleApply?.(projectId);
 	// Do not broadcast capabilities-changed — that invalidates server-tools for
 	// every client and stampedes MCP list_tools. The mutating UI already applied
 	// an optimistic reorder and will refetch the project document.
 	return jsonOk({
 		success: true,
 		...result,
+		...(applyId ? { applyId } : {}),
 	});
 }
 
@@ -203,4 +261,20 @@ export function isArrayCapabilitySection(
 	value: string,
 ): value is ArrayCapabilitySection {
 	return ARRAY_SECTIONS.has(value as ArrayCapabilitySection);
+}
+
+/** The project's capabilities file text, or null when there's none to read. */
+export async function snapshotCapabilitiesFile(
+	db: CapaDatabase,
+	projectId: string,
+): Promise<string | null> {
+	const project = db.getProject(projectId);
+	if (!project) return null;
+	const file = await detectCapabilitiesFile(project.path);
+	if (!file) return null;
+	try {
+		return readFileSync(file.path, "utf8");
+	} catch {
+		return null;
+	}
 }

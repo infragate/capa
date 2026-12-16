@@ -921,9 +921,13 @@ export async function parseCapabilitiesFile(
 	path: string,
 	format: CapabilitiesFormat,
 ): Promise<Capabilities> {
-	const file = Bun.file(path);
-	const content = await file.text();
+	return parseCapabilitiesText(await Bun.file(path).text(), format);
+}
 
+export function parseCapabilitiesText(
+	content: string,
+	format: CapabilitiesFormat,
+): Capabilities {
 	if (format === "json" || format === "toml") {
 		if (format === "toml" && content.trim() === "") {
 			return normalizeCapabilities(undefined);
