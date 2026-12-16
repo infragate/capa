@@ -11,8 +11,10 @@ import {
 import type { MCPServer } from '../../types/capabilities';
 import {
   collectExecutableSurface,
+  approveFromUi,
   approveSurface,
   trustServersIfConfirmed,
+  unconfirmedSurface,
 } from '../executable-surface';
 
 function stdioServer(id: string, cmd: string, args: string[] = []): MCPServer {
@@ -88,6 +90,17 @@ describe('stdio-allowlist', () => {
     expect(isStdioTrusted('proj-1', def)).toBe(true);
     const swapped = { ...def, headers: { Authorization: { fromCommand: 'touch /tmp/other' } } };
     expect(isStdioTrusted('proj-1', swapped)).toBe(false);
+  });
+
+  it('a Web UI confirmation approves and trusts the stdio servers, nothing else does', () => {
+    const caps = { providers: [], skills: [], tools: [], servers: [stdioServer('a', 'node', ['a.js'])] };
+    // Asking is not approving: an unconfirmed surface stays untrusted.
+    expect(unconfirmedSurface('proj-1', caps)?.entries.servers.map((s) => s.id)).toEqual(['a']);
+    expect(isStdioTrusted('proj-1', caps.servers[0]!.def)).toBe(false);
+
+    approveFromUi('proj-1', caps);
+    expect(unconfirmedSurface('proj-1', caps)).toBeNull();
+    expect(isStdioTrusted('proj-1', caps.servers[0]!.def)).toBe(true);
   });
 
   it('trustServersIfConfirmed approves only commands capa install confirmed', () => {

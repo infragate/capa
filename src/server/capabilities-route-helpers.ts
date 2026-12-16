@@ -2,7 +2,14 @@ import { readFileSync, writeFileSync } from "fs";
 import type { CapaDatabase } from "../db/database";
 import type { ArrayCapabilitySection } from "../shared/capabilities";
 import { parseCapabilitiesFile, parseCapabilitiesText } from "../shared/capabilities";
-import { approveFromUi, unconfirmedSurface } from "../shared/executable-surface";
+import {
+	approveFromUi,
+	approveSurface,
+	collectExecutableSurface,
+	fingerprintExecutableSurface,
+	readConfirmedFingerprint,
+	unconfirmedSurface,
+} from "../shared/executable-surface";
 import { detectCapabilitiesFile } from "../shared/paths";
 import type { RegistryManager } from "../shared/registries/manager";
 import type { Capabilities, CapabilitiesFormat } from "../types/capabilities";
@@ -75,8 +82,20 @@ export async function checkExecutableSurface(
 	projectId: string,
 	next: Capabilities,
 	guard: { before: string; confirm: string | null },
-	_format: CapabilitiesFormat,
+	format: CapabilitiesFormat,
 ): Promise<{ fingerprint: string; surface: string } | null> {
+	// Confirm files from before per-command approval hold one fingerprint for
+	// the whole list: if the file before this save matches it, its commands
+	// were approved, so removing one doesn't ask again.
+	const legacy = readConfirmedFingerprint(projectId);
+	if (legacy) {
+		try {
+			const before = collectExecutableSurface(parseCapabilitiesText(guard.before, format));
+			if (fingerprintExecutableSurface(before) === legacy) approveSurface(projectId, before);
+		} catch {
+			// An unparsable previous file approves nothing.
+		}
+	}
 	const unconfirmed = unconfirmedSurface(projectId, next);
 	if (!unconfirmed) return null;
 	if (guard.confirm === unconfirmed.fingerprint) {

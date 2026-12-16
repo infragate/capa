@@ -127,6 +127,5 @@ describe("executable-surface confirmation for Web UI saves (D4)", () => {
 		expect(res?.status).toBe(200);
 		const caps = await parseCapabilitiesFile(file, "yaml");
 		expect(caps.servers.map((s) => s.id)).toEqual(["a"]);
-		expect(readConfirmedFingerprint(PROJECT)).not.toBe(confirmed);
 	});
 });
