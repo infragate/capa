@@ -185,7 +185,7 @@ export function assertCapaOwnedInstallPath(
 					`To fix: delete the "${link}" symlink (not what it points to), then run capa install or press Retry; ` +
 					`capa then creates a real "${link}" and installs your capabilities there ` +
 					`(anything only in the linked folder, and not in the capabilities file, won't be copied). ` +
-					`To keep the symlink instead, remove that agent from providers.`,
+					`To keep the symlink instead, remove from providers every agent that installs into "${link}".`,
 			);
 		}
 

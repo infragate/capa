@@ -47,5 +47,8 @@ describe('installSkillsTask with a symlinked skills dir', () => {
     expect(ctx.failures![1]).toBe(
       '3 skill(s) not installed because of the problem above: a, b, c',
     );
+    // The symlink itself, plus each of the three skills.
+    expect(ctx.failed).toBe(4);
+    expect(task.title).toBe('Installing skills — 3 of 3 failed');
   });
 });

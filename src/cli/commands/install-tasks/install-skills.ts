@@ -79,6 +79,8 @@ export function installSkillsTask(): Task<InstallCtx> {
           ctx,
           `${ids.length} skill(s) not installed because of the problem above: ${ids.join(', ')}`,
         );
+        // One line, but each blocked skill still counts as a failed skill.
+        ctx.failed += ids.length - 1;
       }
 
       const failedInTask = ctx.failed - failedBefore;
