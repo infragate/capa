@@ -20,21 +20,19 @@ export function raiseInstallError(ctx: InstallCtx, message: string): void {
   if (shouldStopOnInstallError(ctx)) {
     throw new Error(message);
   }
-  ctx.warnings.push(message);
 }
 
-/** Record a failure during a batch (e.g. per-skill). Does not throw until batch finish. */
+/**
+ * Record a failure during a batch (e.g. per-skill). Does not throw until batch finish.
+ * Failures live in `ctx.failures` only, never also in `ctx.warnings`, so each is shown once.
+ */
 export function recordInstallFailure(ctx: InstallCtx, message: string): void {
   ctx.failed++;
   (ctx.failures ??= []).push(message);
-  if (shouldStopOnInstallError(ctx)) {
-    ctx.errors.push(message);
-  } else {
-    ctx.warnings.push(message);
-  }
+  if (shouldStopOnInstallError(ctx)) ctx.errors.push(message);
 }
 
-/** After a batch, throw a summary in `stop` mode when anything failed in the batch. */
+/** After a batch, throw a summary in `stop` mode when anything failed in the batch (warn mode: the task title already says it). */
 export function finishInstallBatch(
   ctx: InstallCtx,
   batchFailed: number,
@@ -44,5 +42,4 @@ export function finishInstallBatch(
   if (shouldStopOnInstallError(ctx)) {
     throw new Error(summaryMessage);
   }
-  ctx.warnings.push(summaryMessage);
 }

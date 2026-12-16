@@ -329,6 +329,9 @@ export interface ResolvePluginsResult {
   /** One message per declared plugin that failed to resolve and was skipped.
    * Each is also in `warnings`; use this list to tell failures apart. */
   failures: string[];
+  /** Plugin skills that could not be copied, one message per cause and agent;
+   * `count` is the number of skill installs that failed (not in `warnings`). */
+  skillFailures: { messages: string[]; count: number };
 }
 
 /**
@@ -406,6 +409,8 @@ export async function resolvePlugins(
   // `${PLUGIN_DATA}` dir names of every declared plugin, failed or not.
   const declaredDataIds = new Set<string>();
   const warnings: string[] = [];
+  /** Skill copy failures grouped by agent and cause, so one cause is one line, not one per skill. */
+  const skillCopyFailures = new Map<string, { client: string; message: string; ids: string[] }>();
   const failures: string[] = [];
 
   const registeredServerIds = new Set(mergedServers.map(s => s.id));
@@ -493,7 +498,10 @@ export async function resolvePlugins(
         if (err instanceof BlockedPhraseError) {
           throw err;
         }
-        warnings.push(`Failed to install skill "${entryId}" for ${client}: ${err.message}`);
+        const key = `${client} ${err.message}`;
+        const group = skillCopyFailures.get(key) ?? { client, message: err.message, ids: [] as string[] };
+        group.ids.push(entryId);
+        skillCopyFailures.set(key, group);
       }
     }
   }
@@ -1189,11 +1197,26 @@ export async function resolvePlugins(
     resolvedPlugins,
   };
 
+  const skillFailures = { messages: [] as string[], count: 0 };
+  for (const { client, message, ids } of skillCopyFailures.values()) {
+    skillFailures.count += ids.length;
+    if (ids.length === 1) {
+      skillFailures.messages.push(`Failed to install skill "${ids[0]}" for ${client}: ${message}`);
+    } else {
+      // The bare message dedupes against the same failure from the core skills.
+      skillFailures.messages.push(
+        message,
+        `${ids.length} plugin skill(s) not installed for ${client} because of the problem above: ${ids.join(", ")}`,
+      );
+    }
+  }
+
   // Warnings carry plugin-supplied names and keys: strip terminal controls.
   return {
     mergedCapabilities,
     tempDirsToCleanup: tempDirs,
     warnings: warnings.map(stripControlChars),
     failures: failures.map(stripControlChars),
+    skillFailures: { messages: skillFailures.messages.map(stripControlChars), count: skillFailures.count },
   };
 }
