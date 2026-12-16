@@ -104,7 +104,7 @@ export function upgradeConfirmationState(opts: {
   if (opts.yes) return 'proceed';
   if (!opts.interactive) {
     throw new Error(
-      'capa upgrade requires confirmation. Re-run with --yes in non-interactive / CI environments.',
+      'capa update requires confirmation. Re-run with --yes in non-interactive / CI environments.',
     );
   }
   return 'prompt';

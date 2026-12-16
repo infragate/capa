@@ -101,13 +101,18 @@ Once a provider is selected, it's stored in the DB and reused on subsequent inst
 If skills, rules, or plugins from remote repositories aren't updating:
 
 ```bash
-# Bypass cache for one install
+# Move lock pins to the newest allowed versions (keeps the cache)
+capa upgrade
+
+# Last resort: ignore the lock and re-clone (wipes those repos' cache)
 capa install --no-cache
 
 # Or wipe the full cache
 capa cache clean
 capa install
 ```
+
+A `ref` sha or a tag `version` in the capabilities file is a hard pin, so `capa upgrade` leaves it alone. Change or remove it to move. A `HookBodyIntegrityError: content changed upstream` means a remote hook changed since it was locked; `capa upgrade <hook-id>` accepts the new body.
 
 ### Rules Not Appearing
 

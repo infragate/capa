@@ -105,7 +105,7 @@ EXAMPLES:
     sha256sum -c SHA256SUMS.txt --ignore-missing
     sh ./install.sh
 
-    # Existing installs: capa upgrade --yes  (downloads the tagged installer,
+    # Existing installs: capa update --yes  (downloads the tagged installer,
     # verifies SHA256 against SHA256SUMS.txt, then runs the local file)
 
     # Convenience only — does not verify the installer script itself:
