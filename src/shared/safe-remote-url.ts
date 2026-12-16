@@ -198,3 +198,47 @@ export async function fetchPublicHttpsText(
 
 	throw new Error(`Too many redirects fetching ${urlString}`);
 }
+
+/**
+ * `fetch` that runs `check` on the URL and on every redirect target before
+ * sending, so a server can't bounce the request somewhere `check` forbids.
+ * 301/302/303 turn a POST into a body-less GET, like browsers do.
+ */
+export async function fetchCheckingRedirects(
+	urlString: string,
+	init: RequestInit,
+	check: (url: string) => Promise<unknown>,
+	fetchImpl: (url: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<Response> {
+	let current = urlString;
+	let request: RequestInit = { ...init, redirect: "manual" };
+	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+		await check(current);
+		const response = await fetchImpl(current, request);
+		const location = response.headers.get("location");
+		if (response.status < 300 || response.status >= 400 || !location) {
+			return response;
+		}
+		current = new URL(location, current).toString();
+		const method = (request.method ?? "GET").toUpperCase();
+		const keepsMethod = response.status === 307 || response.status === 308;
+		if (!keepsMethod && method !== "GET" && method !== "HEAD") {
+			const { body: _, ...rest } = request;
+			request = { ...rest, method: "GET" };
+		}
+	}
+	throw new Error(`Too many redirects fetching ${urlString}`);
+}
+
+/**
+ * Check for a URL the operator configured (or one already vetted): it may be
+ * private, but a redirect must stay on its origin or go to a public https URL.
+ */
+export function sameOriginOrPublicHttps(
+	urlString: string,
+): (url: string) => Promise<unknown> {
+	const origin = new URL(urlString).origin;
+	return async (url) => {
+		if (new URL(url).origin !== origin) await assertPublicHttpsUrl(url);
+	};
+}

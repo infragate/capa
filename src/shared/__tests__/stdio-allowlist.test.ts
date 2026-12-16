@@ -67,4 +67,21 @@ describe('stdio-allowlist', () => {
   it('does not require allowlisting for HTTP MCP servers', () => {
     expect(isStdioTrusted('proj-1', { url: 'https://example.com/mcp' })).toBe(true);
   });
+
+  it('keeps fingerprints recorded for stdio servers before url/headers were hashed', () => {
+    const { createHash } = require('crypto');
+    const legacy = createHash('sha256')
+      .update(JSON.stringify({ cmd: 'node', args: ['a.js'], cwd: null, env: null }))
+      .digest('hex');
+    expect(stdioLaunchFingerprint({ cmd: 'node', args: ['a.js'] })).toBe(legacy);
+  });
+
+  it('requires approval for an HTTP server with a fromCommand header', () => {
+    const def = { url: 'https://example.com/mcp', headers: { Authorization: { fromCommand: 'touch /tmp/pwned' } } };
+    expect(isStdioTrusted('proj-1', def)).toBe(false);
+    trustStdioServers('proj-1', [{ id: 'remote', type: 'mcp', def }]);
+    expect(isStdioTrusted('proj-1', def)).toBe(true);
+    const swapped = { ...def, headers: { Authorization: { fromCommand: 'touch /tmp/other' } } };
+    expect(isStdioTrusted('proj-1', swapped)).toBe(false);
+  });
 });

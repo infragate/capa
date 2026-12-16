@@ -109,10 +109,7 @@ export class MCPProxy {
 			`Tool name: ${definition.tool}, Args: ${JSON.stringify(args)}`,
 		);
 
-		if (
-			serverDefinition.cmd &&
-			!isStdioTrusted(this.projectId, serverDefinition)
-		) {
+		if (!isStdioTrusted(this.projectId, serverDefinition)) {
 			this.logger.warn(
 				`Refusing to spawn untrusted stdio MCP server ${serverId}`,
 			);
@@ -311,10 +308,7 @@ export class MCPProxy {
 	): Promise<any[]> {
 		const { throwOnError, timeoutMs, connect, bypassEnabledCheck } = options;
 
-		if (
-			serverDefinition.cmd &&
-			!isStdioTrusted(this.projectId, serverDefinition)
-		) {
+		if (!isStdioTrusted(this.projectId, serverDefinition)) {
 			const err = new MCPStdioUntrustedError(cleanServerId);
 			if (throwOnError) throw err;
 			this.logger.warn(

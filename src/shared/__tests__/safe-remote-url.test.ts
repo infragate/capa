@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  fetchCheckingRedirects,
+  sameOriginOrPublicHttps,
   assertPublicHttpsUrl,
   isBlockedHostnameOrIp,
 } from '../safe-remote-url';
@@ -52,6 +54,44 @@ describe('safe-remote-url', () => {
     it('accepts a public https IP literal', async () => {
       const u = await assertPublicHttpsUrl('https://8.8.8.8/SKILL.md');
       expect(u.hostname).toBe('8.8.8.8');
+    });
+  });
+
+  describe('fetchCheckingRedirects', () => {
+    it('does not follow a redirect to a private address', async () => {
+      const hits: string[] = [];
+      const fetchImpl = async (url: string) => {
+        hits.push(url);
+        return new Response(null, { status: 307, headers: { location: 'http://169.254.169.254/latest' } });
+      };
+      await expect(
+        fetchCheckingRedirects('https://8.8.8.8/x', { method: 'POST', body: 'a' }, assertPublicHttpsUrl, fetchImpl),
+      ).rejects.toThrow();
+      expect(hits).toEqual(['https://8.8.8.8/x']);
+    });
+
+    it('turns a POST into a GET on 302 and keeps it on 307', async () => {
+      const seen: Array<[string, string | undefined, unknown]> = [];
+      const fetchImpl = async (url: string, init: RequestInit) => {
+        seen.push([url, init.method, init.body]);
+        if (url.endsWith('/a')) return new Response(null, { status: 302, headers: { location: '/b' } });
+        if (url.endsWith('/b')) return new Response('ok');
+        return new Response(null, { status: 307, headers: { location: '/a' } });
+      };
+      const check = sameOriginOrPublicHttps('http://127.0.0.1:9/start');
+      const res = await fetchCheckingRedirects('http://127.0.0.1:9/start', { method: 'POST', body: 'x' }, check, fetchImpl);
+      expect(await res.text()).toBe('ok');
+      expect(seen).toEqual([
+        ['http://127.0.0.1:9/start', 'POST', 'x'],
+        ['http://127.0.0.1:9/a', 'POST', 'x'],
+        ['http://127.0.0.1:9/b', 'GET', undefined],
+      ]);
+    });
+
+    it('lets a configured private URL redirect only within its origin or to public https', async () => {
+      const check = sameOriginOrPublicHttps('http://10.0.0.5/token');
+      await expect(check('http://10.0.0.5/other')).resolves.toBeUndefined();
+      await expect(check('http://10.0.0.6/token')).rejects.toThrow();
     });
   });
 });

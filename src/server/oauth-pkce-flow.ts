@@ -1,4 +1,8 @@
 import type { CapaDatabase } from "../db/database";
+import {
+	fetchCheckingRedirects,
+	sameOriginOrPublicHttps,
+} from "../shared/safe-remote-url";
 import { logger } from "../shared/logger";
 import type { OAuth2Config } from "../types/oauth";
 import {
@@ -42,13 +46,17 @@ export async function registerClient(
 		application_type: "native",
 	};
 	const register = (body: object) =>
-		fetch(registrationEndpoint, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
+		fetchCheckingRedirects(
+			registrationEndpoint,
+			{
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify(body),
 			},
-			body: JSON.stringify(body),
-		});
+			sameOriginOrPublicHttps(registrationEndpoint),
+		);
 
 	let response = await register(metadata);
 	// The logo is cosmetic. Servers that check every client URI against trusted
@@ -241,13 +249,17 @@ export async function handleCallback(
 			tokenParams.client_secret = clientSecret;
 		}
 
-		const tokenResponse = await fetch(tokenEndpoint, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/x-www-form-urlencoded",
+		const tokenResponse = await fetchCheckingRedirects(
+			tokenEndpoint,
+			{
+				method: "POST",
+				headers: {
+					"Content-Type": "application/x-www-form-urlencoded",
+				},
+				body: new URLSearchParams(tokenParams).toString(),
 			},
-			body: new URLSearchParams(tokenParams).toString(),
-		});
+			sameOriginOrPublicHttps(tokenEndpoint),
+		);
 
 		if (!tokenResponse.ok) {
 			const errorText = await tokenResponse.text();
