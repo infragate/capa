@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import type { Rule } from '../../../types/rules';
@@ -188,5 +188,61 @@ describe('rules-installer', () => {
 
     expect(existsSync(join(projectPath, '.cursor', 'rules', 'safe-rule.mdc'))).toBe(true);
     expect(existsSync(join(projectPath, '.cursor', 'rules', `${relativeEscape}.mdc`))).toBe(false);
+  });
+});
+
+describe('installRules with a blocked rules folder', () => {
+  let tempDir: string;
+  let projectPath: string;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), 'capa-rules-blocked-'));
+    projectPath = join(tempDir, 'project');
+    mkdirSync(join(projectPath, '.claude'), { recursive: true });
+    mkdirSync(join(tempDir, 'outside'));
+    // .claude/rules leaves the project; a junction needs no admin rights on Windows.
+    symlinkSync(join(tempDir, 'outside'), join(projectPath, '.claude', 'rules'), 'junction');
+  });
+
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  const rules: Rule[] = [{ id: 'style', type: 'inline', content: 'Be consistent.' }];
+  const bodies = () => new Map([['style', 'Be consistent.']]);
+
+  it("fails only that agent's rules and still writes the others", () => {
+    const result = installRules(projectPath, rules, ['claude-code', 'cursor'], bodies(), {
+      quiet: true,
+      collectFailures: true,
+    });
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0]).toContain('outside this project');
+    expect(existsSync(join(projectPath, '.cursor', 'rules', 'style.mdc'))).toBe(true);
+    expect(existsSync(join(tempDir, 'outside', 'style.md'))).toBe(false);
+  });
+
+  it('keeps writing an agent\'s later rules after one file fails', () => {
+    mkdirSync(join(projectPath, '.cursor', 'rules'), { recursive: true });
+    // The first rule's file is a link out of the project.
+    symlinkSync(join(tempDir, 'outside'), join(projectPath, '.cursor', 'rules', 'a.mdc'), 'junction');
+    const two: Rule[] = [
+      { id: 'a', type: 'inline', content: 'A.' },
+      { id: 'b', type: 'inline', content: 'B.' },
+    ];
+    const result = installRules(projectPath, two, ['cursor'], new Map([['a', 'A.'], ['b', 'B.']]), {
+      quiet: true,
+      collectFailures: true,
+    });
+    expect(result.failures).toHaveLength(1);
+    expect(existsSync(join(projectPath, '.cursor', 'rules', 'b.mdc'))).toBe(true);
+    expect(result.installedRuleIds).toEqual(['b']);
+  });
+
+  it('throws the failures when the caller does not collect them, after writing the rest', () => {
+    expect(() => installRules(projectPath, rules, ['claude-code', 'cursor'], bodies(), { quiet: true })).toThrow(
+      /outside this project/,
+    );
+    expect(existsSync(join(projectPath, '.cursor', 'rules', 'style.mdc'))).toBe(true);
   });
 });

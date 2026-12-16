@@ -4,6 +4,7 @@ import type { Skill } from '../../../../types/capabilities';
 import type { CapaDatabase } from '../../../../db/database';
 import { getProvider } from '../../../../shared/providers';
 import { isPathInside } from '../../../../shared/paths';
+import { forgetManagedDir, managedOwns } from './skill-dest';
 
 /**
  * True when `filePath` is a skill install directory for one of `providers`
@@ -67,7 +68,8 @@ export async function cleanupRemovedSkills(
   if (dirsToRemove.length === 0) return stats;
 
   for (const dir of dirsToRemove) {
-    if (existsSync(dir)) {
+    // Through a folder link, only a folder capa recorded writing (see managedOwns).
+    if (existsSync(dir) && managedOwns(projectPath, dir, managedFiles)) {
       try {
         rmSync(dir, { recursive: true, force: true });
         stats.removed++;
@@ -76,7 +78,7 @@ export async function cleanupRemovedSkills(
         continue;
       }
     }
-    db.removeManagedFile(projectId, dir);
+    forgetManagedDir(db, projectId, projectPath, dir);
   }
 
   return stats;

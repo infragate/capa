@@ -41,3 +41,29 @@ export function assertAgentSourceNotInstructionsTarget(
     );
   }
 }
+
+/**
+ * Instruction files in `targetFilenames` that resolve to `sourcePath` (e.g.
+ * AGENTS.md is a link to the file agents.base reads). Writing those would
+ * write capa's blocks into the source itself, so the caller handles them per
+ * file instead of failing the whole run.
+ */
+export function instructionTargetsResolvingTo(
+  projectPath: string,
+  sourcePath: string,
+  targetFilenames: string[],
+): string[] {
+  let sourceReal: string;
+  try {
+    sourceReal = realpathSync(sourcePath);
+  } catch {
+    return [];
+  }
+  return targetFilenames.filter((filename) => {
+    try {
+      return realpathSync(join(projectPath, filename)) === sourceReal;
+    } catch {
+      return false;
+    }
+  });
+}

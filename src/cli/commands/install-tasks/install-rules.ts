@@ -143,7 +143,7 @@ export function installRulesTask(): Task<InstallCtx> {
 
       task.output = 'writing files…';
       // Placement diagnostics were already reported by the prune task.
-      const { warnings, removedNativeFiles } = installRules(
+      const { warnings, failures, installedRuleIds, removedNativeFiles } = installRules(
         ctx.projectPath,
         installedRules,
         providers,
@@ -153,17 +153,32 @@ export function installRulesTask(): Task<InstallCtx> {
           onInstructionTargetWritten: (filePath) =>
             ctx.db.addManagedInstructionTarget(ctx.projectId, filePath),
           conflicts: resolveRuleConflictMode(ctx.capabilitiesToUse.options),
+          collectFailures: true,
         },
       );
       for (const filePath of removedNativeFiles) {
         ctx.db.removeManagedFile(ctx.projectId, filePath);
       }
       ctx.warnings.push(...warnings);
-      ctx.added += installedRules.length + removedNativeFiles.length;
+      // A blocked folder was already reported by the validate task: say it once.
+      let writeFailures = 0;
+      for (const message of new Set(failures)) {
+        if (ctx.failures?.includes(message)) continue;
+        recordInstallFailure(ctx, message);
+        writeFailures++;
+      }
+      // Rules actually written somewhere, not just resolved.
+      const written = installedRuleIds.length;
+      ctx.added += written + removedNativeFiles.length;
       task.title =
-        failedInTask > 0
-          ? `Installed ${installedRules.length} of ${totalRules} rule${totalRules === 1 ? '' : 's'}`
-          : `Installed ${installedRules.length} rule${installedRules.length === 1 ? '' : 's'}`;
+        failedInTask > 0 || failures.length > 0
+          ? `Installed ${written} of ${totalRules} rule${totalRules === 1 ? '' : 's'}`
+          : `Installed ${written} rule${written === 1 ? '' : 's'}`;
+      finishInstallBatch(
+        ctx,
+        writeFailures,
+        `${writeFailures} rule location(s) couldn't be written. See the errors above for details.`,
+      );
     },
   };
 }

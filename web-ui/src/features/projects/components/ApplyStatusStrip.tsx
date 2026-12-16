@@ -79,8 +79,22 @@ export function ApplyStatusStrip({ projectId }: { projectId: string }) {
         <Icon size={16} className="mt-0.5 shrink-0" />
         <div className="min-w-0">
           <span>
-            {view.failed ? t('apply.failed') : t('apply.problems', { count: view.messages.length })}
+            {view.failed
+              ? t('apply.failed')
+              : t('apply.problems', { count: view.messages.length + view.setup.length })}
           </span>
+          {view.setup.length > 0 && (
+            <div className="mt-1 text-xs">
+              <p className="font-medium">{t('apply.setup')}</p>
+              <ul className="mt-0.5 list-disc space-y-0.5 pl-5">
+                {view.setup.map((m) => (
+                  <li key={m} className="whitespace-pre-wrap break-words">
+                    {m}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {view.messages.length > 0 && (
             <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">
               {view.messages.map((m) => (
@@ -96,7 +110,7 @@ export function ApplyStatusStrip({ projectId }: { projectId: string }) {
       </div>
       <div className="flex shrink-0 gap-2">
         <button type="button" className={buttonClass} disabled={apply.isPending} onClick={() => apply.mutate()}>
-          {t('apply.retry')}
+          {t(view.retry ? 'apply.retry' : 'apply.checkAgain')}
         </button>
         <button type="button" className={buttonClass} onClick={() => setDismissed(view.applyId)}>
           {t('apply.dismiss')}

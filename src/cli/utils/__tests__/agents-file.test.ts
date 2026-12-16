@@ -634,15 +634,31 @@ Ship small diffs.`,
     const capabilitiesPath = join(projectDir, 'capabilities.yaml');
     writeFileSync(capabilitiesPath, '# placeholder\n', 'utf8');
 
+    // Nothing to add beyond the base itself: already in place, nothing written.
+    await installAgentsFile(
+      projectDir,
+      { base: { type: 'local', path: './.workflows/WORKFLOW.md' } },
+      ['codex'],
+      undefined,
+      capabilitiesPath,
+    );
+    expect(readFileSync(agentsPath, 'utf8')).toBe('# Hand-written AGENTS.md\n');
+
+    // More to add: that file fails, and the other agents' files are still written.
     await expect(
       installAgentsFile(
         projectDir,
-        { base: { type: 'local', path: './.workflows/WORKFLOW.md' } },
-        ['codex'],
+        {
+          base: { type: 'local', path: './.workflows/WORKFLOW.md' },
+          additional: [{ id: 'team', type: 'inline', content: 'Team notes.' }],
+        },
+        ['codex', 'github-copilot'],
         undefined,
         capabilitiesPath,
       ),
-    ).rejects.toThrow(/same file as AGENTS\.md/);
+    ).rejects.toThrow(/AGENTS\.md is a link to agents\.base .*can't add 1 more/);
+    expect(readFileSync(agentsPath, 'utf8')).toBe('# Hand-written AGENTS.md\n');
+    expect(readFileSync(join(projectDir, '.github', 'copilot-instructions.md'), 'utf8')).toContain('Team notes.');
   });
 
   it('does not overwrite a user-owned AGENTS.md when agents are configured', async () => {

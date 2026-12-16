@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import type { ApplyProjectResult } from "../../cli/commands/install-tasks/apply";
@@ -18,10 +18,12 @@ import {
 
 const PROJECT_ID = "apply-runner-test";
 
-function capsYaml(opts: { skill?: string; server?: boolean; blocked?: boolean } = {}): string {
+function capsYaml(opts: { skill?: string; server?: boolean; blocked?: boolean; stop?: boolean } = {}): string {
 	const lines = ["providers:", "  - cursor"];
+	if (opts.blocked || opts.stop) lines.push("options:");
+	if (opts.stop) lines.push("  onInstallError: stop");
 	if (opts.blocked) {
-		lines.push("options:", "  security:", "    blockedPhrases:", "      - forbidden-words");
+		lines.push("  security:", "    blockedPhrases:", "      - forbidden-words");
 	}
 	lines.push("skills:");
 	if (opts.skill) {
@@ -235,7 +237,52 @@ describe("ApplyRunner (Web UI saves applied to the project, #375)", () => {
 		expect((await res!.json()).pending).toBe(false);
 	});
 
-	it("lists a symlinked skills folder failure once, not as both an error and a warning", async () => {
+	it("lists a blocked skills folder once, as a setup problem with no Retry", async () => {
+		const yaml = capsYaml({ skill: "Hello there." });
+		writeFileSync(join(projectPath, "capabilities.yaml"), yaml);
+		confirmSurface(yaml);
+		const outside = mkdtempSync(join(tmpdir(), "capa-apply-outside-"));
+		mkdirSync(join(projectPath, ".cursor"));
+		symlinkSync(outside, join(projectPath, ".cursor", "skills"), "junction");
+		try {
+			const r = runner();
+			r.schedule(PROJECT_ID);
+			await r.whenIdle(PROJECT_ID);
+
+			const [result] = done();
+			expect(result.ok).toBe(false);
+			expect(result.setup.some((m) => m.includes("outside this project"))).toBe(true);
+			// Retry can't fix the layout: none of it is a run error.
+			expect(result.errors).toEqual([]);
+			const shown = [...result.setup, ...result.errors, ...result.warnings];
+			expect(new Set(shown).size).toBe(shown.length);
+		} finally {
+			rmSync(outside, { recursive: true, force: true });
+		}
+	});
+
+	it("keeps a blocked folder a setup problem when stop mode ends the run on it", async () => {
+		const yaml = capsYaml({ skill: "Hello there.", stop: true });
+		writeFileSync(join(projectPath, "capabilities.yaml"), yaml);
+		confirmSurface(yaml);
+		const outside = mkdtempSync(join(tmpdir(), "capa-apply-outside-"));
+		mkdirSync(join(projectPath, ".cursor"));
+		symlinkSync(outside, join(projectPath, ".cursor", "skills"), "junction");
+		try {
+			const r = runner();
+			r.schedule(PROJECT_ID);
+			await r.whenIdle(PROJECT_ID);
+
+			const [result] = done();
+			expect(result.completed).toBe(false);
+			expect(result.setup.some((m) => m.includes("outside this project"))).toBe(true);
+			expect(result.errors).toEqual([]);
+		} finally {
+			rmSync(outside, { recursive: true, force: true });
+		}
+	});
+
+	it("installs through a skills folder linked inside the project", async () => {
 		const yaml = capsYaml({ skill: "Hello there." });
 		writeFileSync(join(projectPath, "capabilities.yaml"), yaml);
 		confirmSurface(yaml);
@@ -247,10 +294,9 @@ describe("ApplyRunner (Web UI saves applied to the project, #375)", () => {
 		await r.whenIdle(PROJECT_ID);
 
 		const [result] = done();
-		expect(result.ok).toBe(false);
-		const shown = [...result.errors, ...result.warnings];
-		expect(shown.some((m) => m.includes("symlink"))).toBe(true);
-		expect(new Set(shown).size).toBe(shown.length);
+		expect(result.setup).toEqual([]);
+		expect(result.errors).toEqual([]);
+		expect(readdirSync(join(projectPath, "skills")).length).toBe(1);
 	});
 
 	it("keeps the lockfile in sync: drops the pin of a skill that is gone", async () => {

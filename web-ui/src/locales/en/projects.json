@@ -526,6 +526,8 @@
     "pending": "The capabilities file changed outside the Web UI. Apply it to update the project.",
     "applyNow": "Apply changes",
     "retry": "Retry",
+    "checkAgain": "Check again",
+    "setup": "Fix these in the project, then check again:",
     "dismiss": "Dismiss",
     "credentials": "Some tools are waiting for credentials. Add them below and they'll be applied."
   }

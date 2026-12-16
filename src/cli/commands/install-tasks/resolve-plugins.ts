@@ -9,7 +9,8 @@ import {
   collectPluginSkillWarnings,
   collectUnreferencedPluginServerWarnings,
 } from './helpers/tool-warnings';
-import { finishInstallBatch, raiseInstallError, recordInstallFailure } from './install-error-policy';
+import { finishInstallBatch, markSetupFailure, raiseInstallError, recordInstallFailure } from './install-error-policy';
+import { blockedSkillsRoot } from './validate-install-paths';
 
 /**
  * Report what resolvePlugins returned. A plugin that failed to resolve is an
@@ -24,7 +25,7 @@ export function reportPluginResults(
     warnings,
     failures,
     skillFailures,
-  }: { warnings: string[]; failures: string[]; skillFailures?: { messages: string[]; count: number } },
+  }: { warnings: string[]; failures: string[]; skillFailures?: { messages: string[]; count: number; setup?: string[] } },
 ): boolean {
   // `failures` are also in `warnings`; match them exactly, never by wording.
   const failed = new Set(failures);
@@ -37,7 +38,12 @@ export function reportPluginResults(
   }
   for (const failure of failures) recordInstallFailure(ctx, failure);
   if (skillFailures && skillFailures.count > 0) {
-    for (const message of skillFailures.messages) recordInstallFailure(ctx, message);
+    for (const message of skillFailures.setup ?? []) markSetupFailure(ctx, message);
+    for (const message of skillFailures.messages) {
+      // A cause already reported (a blocked folder, the same core skill failure) is said once.
+      if (ctx.failures?.includes(message)) ctx.failed++;
+      else recordInstallFailure(ctx, message);
+    }
     // A grouped line stands for several skills: count each failed skill install.
     ctx.failed += skillFailures.count - skillFailures.messages.length;
     // Like core skills: stop mode ends the install here.
@@ -66,7 +72,13 @@ export function resolvePluginsTask(): Task<InstallCtx> {
           (platform, repoPath, auth, opts) => getRepoSnapshot(platform, repoPath, auth, opts),
           ctx.capabilitiesFile.path,
           ctx.lockBuilder,
-          { noCache: ctx.noCache, materializeProjectSkills: !ctx.noProjectWrites },
+          {
+            noCache: ctx.noCache,
+            materializeProjectSkills: !ctx.noProjectWrites,
+            blockedSkillProviders: new Set(
+              (ctx.capabilitiesToUse.providers ?? ctx.resolvedProviders).filter((p) => blockedSkillsRoot(ctx, p)),
+            ),
+          },
         );
       } catch (err: any) {
         if (err instanceof BlockedPhraseError) throw err;

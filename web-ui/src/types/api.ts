@@ -311,6 +311,8 @@ export interface ApplyResult {
   failed: number;
   skipped: number;
   errors: string[];
+  /** Project layout problems (e.g. a blocked install folder): Retry won't fix them. Older servers omit it. */
+  setup?: string[];
   warnings: string[];
   notices: string[];
   needsCredentials: boolean;

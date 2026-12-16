@@ -180,9 +180,10 @@ export async function passthroughInstall(opts: {
           rules.filter((r) => bodies.has(r.id)),
           providers,
           bodies,
-          { conflicts: resolveRuleConflictMode(capabilities.options) },
+          { conflicts: resolveRuleConflictMode(capabilities.options), collectFailures: true },
         );
-        warnings.push(...result.warnings, ...result.diagnostics.map((d) => d.message));
+        warnings.push(...result.warnings, ...result.failures, ...result.diagnostics.map((d) => d.message));
+        failed += result.failures.length;
         // Count rule outcomes once each, not once per diagnostic.
         failed += result.skippedRuleIds.length;
         added += result.installedRuleIds.length;
