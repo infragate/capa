@@ -23,10 +23,12 @@ import {
 	isLoopbackHost,
 	requireMcpAuth,
 } from "./auth-middleware";
+import { ApplyRunner, dispatchApply } from "./apply-runner";
 import { handleCapabilitiesMutation } from "./capabilities-routes";
 import { CapabilitiesFileWatcher } from "./capabilities-watcher";
 import {
 	applyProjectCapabilitiesOnly,
+	capabilitiesForConfigure,
 	type ConfigureRouteDeps,
 	dispatchConfigure,
 	runProjectConfigure,
@@ -52,6 +54,7 @@ import {
 } from "./oauth-routes";
 import {
 	dispatchProjects,
+	emitProjectEvent,
 	notifyProjectChanged,
 	notifyToolCall,
 	type ProjectRouteDeps,
@@ -83,6 +86,7 @@ class CapaServer {
 	private mcpServers = new Map<string, CapaMCPServer>();
 	private registryManager!: RegistryManager;
 	private capsWatcher!: CapabilitiesFileWatcher;
+	private applyRunner!: ApplyRunner;
 	private toolCallTracer!: ToolCallTracer;
 	private projectEventClients = new Map<
 		string,
@@ -219,6 +223,22 @@ class CapaServer {
 		// Initialize database
 		const dbPath = getDatabasePath(this.settings);
 		this.db = new CapaDatabase(dbPath);
+		// Applies Web UI saves to the real project, like `capa install` (#375).
+		this.applyRunner = new ApplyRunner({
+			db: this.db,
+			serverUrl: () => this.uiOrigin(),
+			configure: async (projectId, capabilities, onProgress) => {
+				const deps = this.configureRouteDeps();
+				return runProjectConfigure(
+					deps,
+					projectId,
+					await capabilitiesForConfigure(deps, projectId, capabilities),
+					onProgress,
+				);
+			},
+			emit: (projectId, event, data) =>
+				emitProjectEvent(this.projectEventClients, projectId, event, data),
+		});
 		if (this.db.undecryptableSecrets > 0) {
 			this.logger.warn(
 				`${this.db.undecryptableSecrets} stored secret(s) can't be decrypted with the current master key. ` +
@@ -533,6 +553,9 @@ class CapaServer {
 		);
 		if (activity) return activity;
 
+		const apply = await dispatchApply(this.applyRunner, this.db, path, method, request);
+		if (apply) return apply;
+
 		const configure = await dispatchConfigure(
 			this.configureRouteDeps(),
 			path,
@@ -561,6 +584,7 @@ class CapaServer {
 						this._refreshProjectCapabilities(id, capsBody),
 					markSelfWrite: (id) => this.capsWatcher.markSelfWrite(id),
 					notifyChanged: (id) => this.notifyProjectChanged(id),
+					scheduleApply: (id) => this.applyRunner.schedule(id),
 				},
 				projectId,
 				path,

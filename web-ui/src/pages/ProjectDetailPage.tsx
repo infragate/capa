@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ArrowDown } from 'lucide-react';
@@ -11,12 +11,14 @@ import { CapabilitiesSection } from '../features/projects/components/Capabilitie
 import { ProvidersSection } from '../features/projects/components/ProvidersSection';
 import { OptionsSection } from '../features/projects/components/OptionsSection';
 import { VariablesForm } from '../features/projects/components/VariablesForm';
+import { ApplyStatusStrip } from '../features/projects/components/ApplyStatusStrip';
 import { ActivitySection } from '../features/projects/components/activity/ActivitySection';
 import {
   useProject,
   useProjectCapabilitiesLiveSync,
   useVariables,
   useOAuth2Servers,
+  useApplyProject,
 } from '../features/projects/hooks';
 import { projectDisplayName, safeDecode } from '../lib/utils';
 
@@ -35,10 +37,21 @@ export function ProjectDetailPage() {
   const { data: variables } = useVariables(projectId);
   const { data: oauth2Servers } = useOAuth2Servers(projectId);
   useProjectCapabilitiesLiveSync(projectId);
+  const applyProject = useApplyProject(projectId ?? '');
+  const applyAfterOAuth = applyProject.mutate;
+  // replaceState below doesn't clear the router's search params, so the effect
+  // can run again for the same callback: apply once per connection.
+  const appliedOAuth = useRef<string | null>(null);
 
   useEffect(() => {
     if (!projectId) return;
     if (oauthSuccess) {
+      // The newly connected server's tools can validate now.
+      const callback = `${projectId}:${connectedServer ?? ''}:${oauthSuccess}`;
+      if (appliedOAuth.current !== callback) {
+        appliedOAuth.current = callback;
+        applyAfterOAuth();
+      }
       setMessage({
         text: t('projects:oauth.connectedTo', { name: connectedServer || 'server' }),
         type: 'success',
@@ -48,7 +61,7 @@ export function ProjectDetailPage() {
       setMessage({ text: `OAuth error: ${safeDecode(oauthError)}`, type: 'error' });
       window.history.replaceState({}, document.title, `/ui/project?id=${encodeURIComponent(projectId)}`);
     }
-  }, [oauthSuccess, oauthError, connectedServer, projectId, t]);
+  }, [oauthSuccess, oauthError, connectedServer, projectId, t, applyAfterOAuth]);
 
   const displayName = project ? projectDisplayName(project.path, projectId || undefined) : projectId || '';
   const caps = project?.capabilities;
@@ -91,6 +104,8 @@ export function ProjectDetailPage() {
             {message.text}
           </Alert>
         )}
+
+        <ApplyStatusStrip projectId={projectId} />
 
         {(missingVarCount > 0 || pendingOAuthCount > 0) && !isLoading && !error && (
           <div className="mb-6 space-y-2">

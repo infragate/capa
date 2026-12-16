@@ -1,3 +1,5 @@
+import type { ApplyProgressEvent, ApplyResult } from '../../types/api';
+
 /**
  * Single EventSource per project page — capabilities + activity share one socket.
  */
@@ -7,6 +9,10 @@ type ProjectEventHandlers = {
   onError?: () => void;
   onCapabilitiesChanged?: () => void;
   onToolCall?: (ev: MessageEvent) => void;
+  /** An apply of saved capabilities to the project started a step. */
+  onApplyProgress?: (data: ApplyProgressEvent) => void;
+  /** An apply finished (successfully or not). */
+  onApplyDone?: (data: ApplyResult) => void;
 };
 
 type ProjectEventSubscription = {
@@ -73,7 +79,21 @@ function ensureSource(projectId: string): EventSource {
     }
   };
 
+  const onJson = <K extends 'onApplyProgress' | 'onApplyDone'>(key: K) => (ev: MessageEvent) => {
+    let data: unknown;
+    try {
+      data = JSON.parse(ev.data);
+    } catch {
+      return;
+    }
+    for (const sub of subscriptions.get(projectId) ?? []) {
+      (sub.handlers[key] as ((d: unknown) => void) | undefined)?.(data);
+    }
+  };
+
   es.addEventListener('capabilities-changed', onCapabilities);
+  es.addEventListener('apply-progress', onJson('onApplyProgress'));
+  es.addEventListener('apply-done', onJson('onApplyDone'));
   es.addEventListener('tool-call', onToolCall);
   sources.set(projectId, es);
   return es;

@@ -1,7 +1,7 @@
 import { rmSync } from 'fs';
 import type { Task } from '../../ui';
 import { createAuthenticatedFetch } from '../../../shared/authenticated-fetch';
-import { BlockedPhraseError, reportBlockedPhraseAndExit } from '../../../shared/skill-security';
+import { BlockedPhraseError } from '../../../shared/skill-security';
 import { resolvePlugins } from '../plugin-install';
 import type { InstallCtx } from './context';
 import { getRepoSnapshot } from './helpers/repo-snapshot';
@@ -61,9 +61,7 @@ export function resolvePluginsTask(): Task<InstallCtx> {
           } catch {}
         }
       } catch (err: any) {
-        if (err instanceof BlockedPhraseError) {
-          reportBlockedPhraseAndExit(err.skillId, err.filePath, err.phrase, err.pluginName);
-        }
+        if (err instanceof BlockedPhraseError) throw err;
         raiseInstallError(ctx, `Plugin resolution failed: ${err.message}`);
         return;
       }

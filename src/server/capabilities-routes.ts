@@ -10,8 +10,10 @@ import {
 } from "./capabilities-mutations";
 import {
 	type CapabilitiesRouteDeps,
+	CONFIRM_SURFACE_HEADER,
 	type ConfigureAfterWrite,
 	isArrayCapabilitySection,
+	snapshotCapabilitiesFile,
 } from "./capabilities-route-helpers";
 import {
 	handleFromRegistry,
@@ -42,6 +44,21 @@ export async function handleCapabilitiesMutation(
 	if (!path.startsWith(base)) return null;
 
 	const rest = path.slice(base.length);
+
+	// Snapshot the file before a write so an unconfirmed executable-surface
+	// change can be put back (reorders never change the surface).
+	if (method !== "GET" && !rest.endsWith("/order")) {
+		const before = await snapshotCapabilitiesFile(deps.db, projectId);
+		if (before !== null) {
+			deps = {
+				...deps,
+				surfaceGuard: {
+					before,
+					confirm: request.headers.get(CONFIRM_SURFACE_HEADER),
+				},
+			};
+		}
+	}
 
 	// PATCH /capabilities/options
 	if (rest === "/options" && method === "PATCH") {

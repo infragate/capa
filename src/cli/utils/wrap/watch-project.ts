@@ -1,4 +1,4 @@
-import { watch, type FSWatcher, lstatSync, readdirSync } from 'fs';
+import { watch, type FSWatcher, lstatSync, readdirSync, statSync } from 'fs';
 import { join, resolve, basename } from 'path';
 import {
   createWorkspaceSymlink,
@@ -17,6 +17,8 @@ import {
   detectProviderIdsFromProjectTree,
 } from '../../../shared/providers';
 import { isVerbose } from '../../ui';
+import { confirmFile } from '../../../shared/executable-surface';
+import { generateProjectId } from '../../../shared/paths';
 
 /** Coalesce burst writes only — keep sync as close to real-time as possible. */
 const PROMOTE_COALESCE_MS = 16;
@@ -43,6 +45,8 @@ interface WatchOpts {
    * cannot exit if fs.watch() failed to register. Default true (GUI in-process).
    */
   unrefPoll?: boolean;
+  /** Re-apply implementation; `capa install` into the shadow. Swappable for tests. */
+  install?: typeof installCommand;
 }
 
 function entryExists(root: string, name: string): boolean {
@@ -151,8 +155,26 @@ export function startWrapWatchers(opts: WatchOpts): WrapWatchers {
     synced.delete(name);
   }
 
+  // A re-apply that adds commands can't prompt from the watcher, so it waits
+  // until they're confirmed (Web UI Apply or `capa install`): re-apply then too.
+  const confirmPath = confirmFile(generateProjectId(realRoot));
+  const confirmMtime = () => {
+    try {
+      return statSync(confirmPath).mtimeMs;
+    } catch {
+      return 0;
+    }
+  };
+  let lastConfirm = confirmMtime();
+
   function reconcile(): void {
     if (stopped) return;
+
+    const confirm = confirmMtime();
+    if (confirm !== lastConfirm) {
+      lastConfirm = confirm;
+      onCapsChange();
+    }
 
     let realNames: string[] = [];
     let wsNames: string[] = [];
@@ -255,7 +277,7 @@ export function startWrapWatchers(opts: WatchOpts): WrapWatchers {
     writeReapplyStatus('Re-applying capabilities…');
     try {
       await refreshExclusionProviders();
-      await installCommand({
+      await (opts.install ?? installCommand)({
         projectPath: wsRoot,
         identityPath: realRoot,
         provider: opts.providerId,
@@ -268,6 +290,9 @@ export function startWrapWatchers(opts: WatchOpts): WrapWatchers {
         skipCredentialOpen: true,
         // Same as cold wrap: never clobber the real project's install providers.
         persistProviders: false,
+        // A Web UI save applies the real project at the same time and holds the
+        // project lock meanwhile: wait it out instead of leaving the shadow stale.
+        lockWaitMs: 10 * 60 * 1000,
       });
       try {
         applyWrapShadowExtras(wsRoot, realRoot, opts.providerId, providerIds);

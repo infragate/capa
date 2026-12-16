@@ -13,10 +13,21 @@ export interface Task<Ctx = unknown> {
   task: (ctx: Ctx, task: TaskWrapper) => unknown | Promise<unknown>
 }
 
+/** Receives task progress instead of the terminal (the server's in-process installs). */
+export interface TaskReporter {
+  start(title: string): void
+  output(title: string, output: string): void
+  end(title: string, status: 'done' | 'skipped' | 'failed', detail?: string): void
+}
+
 export interface RunTasksOptions {
   exitOnError?: boolean
   /** Called for a task that threw when `exitOnError` is false, so callers can record it. */
   onError?: (title: string, err: unknown) => void
+  /** Errors that stop the run even when `exitOnError` is false. */
+  isFatal?: (err: unknown) => boolean
+  /** Report progress here instead of the terminal, without reading the global CLI flags. */
+  reporter?: TaskReporter
 }
 
 function formatLive(title: string, output: string): string {
@@ -45,6 +56,11 @@ export async function runTasks<Ctx = Record<string, unknown>>(
 ): Promise<Ctx> {
   const ctx = (initialCtx ?? ({} as Ctx)) as Ctx
   const exitOnError = options.exitOnError ?? true
+  const stopOn = (err: unknown) => exitOnError || !!options.isFatal?.(err)
+
+  if (options.reporter) {
+    return runLinear(tasks, ctx, stopOn, options.onError, options.reporter)
+  }
 
   const useSpinner =
     isInteractive() &&
@@ -55,7 +71,8 @@ export async function runTasks<Ctx = Record<string, unknown>>(
     !process.env.CI
 
   if (!useSpinner) {
-    return runLinear(tasks, ctx, exitOnError, options.onError)
+    const print = !isJson() && !isQuiet()
+    return runLinear(tasks, ctx, stopOn, options.onError, print ? consoleReporter : null)
   }
 
   let s = spinner()
@@ -106,7 +123,7 @@ export async function runTasks<Ctx = Record<string, unknown>>(
     } catch (err) {
       s.error(currentTitle)
       started = false
-      if (exitOnError) throw err
+      if (stopOn(err)) throw err
       options.onError?.(currentTitle, err)
       s = spinner()
       continue
@@ -123,14 +140,23 @@ export async function runTasks<Ctx = Record<string, unknown>>(
   return ctx
 }
 
+const consoleReporter: TaskReporter = {
+  start: (title) => console.log(`❯ ${title}`),
+  output: (_title, output) => console.log(`  › ${output}`),
+  end: (title, status, detail) => {
+    if (status === 'failed') console.log(`✖ ${title}`)
+    else if (status === 'skipped') console.log(`◯ ${detail ? `${title} (${detail})` : title}`)
+    else console.log(`✔ ${title}`)
+  },
+}
+
 async function runLinear<Ctx>(
   tasks: Task<Ctx>[],
   ctx: Ctx,
-  exitOnError: boolean,
-  onError?: (title: string, err: unknown) => void,
+  stopOn: (err: unknown) => boolean,
+  onError: ((title: string, err: unknown) => void) | undefined,
+  reporter: TaskReporter | null,
 ): Promise<Ctx> {
-  const print = !isJson() && !isQuiet()
-
   for (const taskDef of tasks) {
     if (!(await resolveEnabled(taskDef.enabled, ctx))) continue
 
@@ -138,7 +164,7 @@ async function runLinear<Ctx>(
     let skipped = false
     let skipReason = ''
 
-    if (print) console.log(`❯ ${title}`)
+    reporter?.start(title)
 
     const wrapper: TaskWrapper = {
       get title() {
@@ -156,26 +182,20 @@ async function runLinear<Ctx>(
     Object.defineProperty(wrapper, 'output', {
       get: () => '',
       set: (o: string) => {
-        if (print && o) console.log(`  › ${o}`)
+        if (o) reporter?.output(title, o)
       },
     })
 
     try {
       await taskDef.task(ctx, wrapper)
     } catch (err) {
-      if (print) console.log(`✖ ${title}`)
-      if (exitOnError) throw err
+      reporter?.end(title, 'failed', err instanceof Error ? err.message : String(err))
+      if (stopOn(err)) throw err
       onError?.(title, err)
       continue
     }
 
-    if (print) {
-      if (skipped) {
-        console.log(`◯ ${skipReason ? `${title} (${skipReason})` : title}`)
-      } else {
-        console.log(`✔ ${title}`)
-      }
-    }
+    reporter?.end(title, skipped ? 'skipped' : 'done', skipReason || undefined)
   }
 
   return ctx
