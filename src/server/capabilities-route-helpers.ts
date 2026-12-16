@@ -189,7 +189,8 @@ export async function afterWrite(
 	format: CapabilitiesFormat,
 ): Promise<Response> {
 	deps.markSelfWrite?.(projectId);
-	const caps = await parseCapabilitiesFile(path, format);
+	const written = readFileSync(path, "utf8");
+	const caps = parseCapabilitiesText(written, format);
 	if (deps.surfaceGuard) {
 		const unconfirmed = await checkExecutableSurface(
 			projectId,
@@ -198,9 +199,12 @@ export async function afterWrite(
 			format,
 		);
 		if (unconfirmed) {
-			// Put the file back: nothing new runs until the user confirms.
-			deps.markSelfWrite?.(projectId);
-			writeFileSync(path, deps.surfaceGuard.before);
+			// Put the file back: nothing new runs until the user confirms. Only
+			// undo our own write; a later one by someone else (CLI, editor) stays.
+			if (readFileSync(path, "utf8") === written) {
+				deps.markSelfWrite?.(projectId);
+				writeFileSync(path, deps.surfaceGuard.before);
+			}
 			return jsonOk(
 				{
 					error: "This change runs new commands. Confirm to save it.",

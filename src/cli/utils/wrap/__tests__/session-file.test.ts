@@ -75,3 +75,31 @@ describe('wrap session file', () => {
     expect(readWrapSessions(cache).map((s) => s.pid).sort()).toEqual([A, B].sort());
   });
 });
+
+describe('wrap session file across processes', () => {
+  it('keeps every entry when several wraps register at once', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'capa-wrap-sessions-race-'));
+    const mod = join(import.meta.dir, '..', 'session-file.ts').split('\\').join('/');
+    try {
+      // Fake pids with this (live) test process as watcher, so entries count as live.
+      const script = (worker: number) => `
+        const { writeWrapSession } = await import(${JSON.stringify(mod)});
+        for (let i = 0; i < 10; i++) {
+          writeWrapSession(${JSON.stringify(dir)}, {
+            pid: ${900_000 + worker * 100} + i,
+            watchPid: ${process.pid},
+            realProjectPath: ${JSON.stringify(dir)},
+            workspacePath: ${JSON.stringify(dir)},
+          });
+        }`;
+      const procs = Array.from({ length: 6 }, (_, w) =>
+        Bun.spawn([process.execPath, '-e', script(w)], { stdout: 'ignore', stderr: 'inherit' }),
+      );
+      await Promise.all(procs.map((p) => p.exited));
+      const { readWrapSessions } = await import('../session-file');
+      expect(readWrapSessions(dir)).toHaveLength(60);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 
 /**
@@ -55,6 +55,45 @@ export function readWrapSessions(cachePath: string): WrapSessionFile[] {
   }
 }
 
+const LOCK_WAIT_MS = 2_000;
+const LOCK_STALE_MS = 10_000;
+
+/**
+ * Run a read-modify-write of the session file under a cross-process lock
+ * (an atomic mkdir), so wraps starting or exiting together don't drop each
+ * other's entries. A lock left by a crashed process is taken over after
+ * LOCK_STALE_MS; if the lock can't be had in LOCK_WAIT_MS this runs unlocked,
+ * since the file only helps cleanup find sessions.
+ */
+function withSessionLock(cachePath: string, fn: () => void): void {
+  const lock = `${wrapSessionPath(cachePath)}.lock`;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  let held = false;
+  while (!held) {
+    try {
+      mkdirSync(lock);
+      held = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') break;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) {
+          rmSync(lock, { recursive: true, force: true });
+          continue;
+        }
+      } catch {
+        continue; // released between mkdir and stat
+      }
+      if (Date.now() > deadline) break;
+      Bun.sleepSync(5);
+    }
+  }
+  try {
+    fn();
+  } finally {
+    if (held) rmSync(lock, { recursive: true, force: true });
+  }
+}
+
 function saveWrapSessions(cachePath: string, sessions: WrapSessionFile[]): void {
   const path = wrapSessionPath(cachePath);
   if (sessions.length === 0) {
@@ -77,10 +116,10 @@ export function writeWrapSession(
       workspacePath: resolve(session.workspacePath),
       startedAt: session.startedAt ?? new Date().toISOString(),
     };
-    // ponytail: unlocked read-modify-write; two wraps starting in the same instant
-    // could drop one entry (argv scan still finds it). Lock it if that shows up.
-    const others = readWrapSessions(cachePath).filter((s) => s.pid !== data.pid);
-    saveWrapSessions(cachePath, [...others, data]);
+    withSessionLock(cachePath, () => {
+      const others = readWrapSessions(cachePath).filter((s) => s.pid !== data.pid);
+      saveWrapSessions(cachePath, [...others, data]);
+    });
     return true;
   } catch {
     // Session file is auxiliary for clean/stop discovery; never fail wrap startup.
@@ -91,7 +130,9 @@ export function writeWrapSession(
 /** Remove only `pid`'s entry (default: this process); delete the file once empty. */
 export function clearWrapSession(cachePath: string, pid: number = process.pid): void {
   try {
-    saveWrapSessions(cachePath, readWrapSessions(cachePath).filter((s) => s.pid !== pid));
+    withSessionLock(cachePath, () => {
+      saveWrapSessions(cachePath, readWrapSessions(cachePath).filter((s) => s.pid !== pid));
+    });
   } catch {
     // ignore
   }

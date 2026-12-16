@@ -33,7 +33,29 @@ const CAP_SECTION =
  * Route dispatcher for `/api/projects/:id/capabilities…` mutations.
  * Returns null if the path is not a capabilities mutation route.
  */
-export async function handleCapabilitiesMutation(
+/** One capabilities write per project at a time (snapshot, write, check, rollback). */
+const writeQueues = new Map<string, Promise<unknown>>();
+
+export function handleCapabilitiesMutation(
+	deps: CapabilitiesRouteDeps,
+	projectId: string,
+	path: string,
+	method: string,
+	request: Request,
+): Promise<Response | null> {
+	if (method === "GET") return mutateCapabilities(deps, projectId, path, method, request);
+	const run = (writeQueues.get(projectId) ?? Promise.resolve()).then(() =>
+		mutateCapabilities(deps, projectId, path, method, request),
+	);
+	const settled = run.catch(() => {});
+	writeQueues.set(projectId, settled);
+	void settled.then(() => {
+		if (writeQueues.get(projectId) === settled) writeQueues.delete(projectId);
+	});
+	return run;
+}
+
+async function mutateCapabilities(
 	deps: CapabilitiesRouteDeps,
 	projectId: string,
 	path: string,

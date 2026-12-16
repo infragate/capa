@@ -161,19 +161,27 @@ export function useApplyProject(projectId: string) {
 function applyAfterCredentials(qc: ReturnType<typeof useQueryClient>, projectId: string) {
   qc.invalidateQueries({ queryKey: ['variables', projectId] });
   const key = ['apply-status', projectId];
+  const startedFrom = qc.getQueryData<ApplyStatus>(key)?.last?.applyId;
   void projectsApi.apply(projectId).then(
     () => qc.invalidateQueries({ queryKey: key }),
     (err: unknown) => {
       // The credential is saved; say that applying it didn't start (Retry is in the strip).
-      qc.setQueryData<ApplyStatus>(key, (prev) => ({
-        running: false,
-        queued: false,
-        pending: false,
-        ...prev,
-        last: applyStartFailed(err),
-      }));
+      qc.setQueryData<ApplyStatus>(key, (prev) => withStartFailure(prev, startedFrom, err));
     },
   );
+}
+
+/**
+ * Record that an apply request failed to start, unless a newer apply has
+ * reported since the request began (a retry, another save): keep that status.
+ */
+export function withStartFailure(
+  prev: ApplyStatus | undefined,
+  startedFrom: string | undefined,
+  err: unknown,
+): ApplyStatus {
+  if (prev && (prev.running || prev.queued || prev.last?.applyId !== startedFrom)) return prev;
+  return { running: false, queued: false, pending: false, ...prev, last: applyStartFailed(err) };
 }
 
 /** A local result for an apply the server never started. */

@@ -113,6 +113,15 @@ describe("executable-surface confirmation for Web UI saves (D4)", () => {
 		expect(applied).toBe(1);
 	});
 
+	it("a refused save never undoes an overlapping save", async () => {
+		const remote = { id: "remote", type: "mcp", def: { url: "https://example.com/mcp" } };
+		const [refused, saved] = await Promise.all([send("POST", SERVERS, STDIO), send("POST", SERVERS, remote)]);
+		expect(refused?.status).toBe(409);
+		expect(saved?.status).toBe(200);
+		const caps = await parseCapabilitiesFile(file, "yaml");
+		expect(caps.servers.map((s) => s.id)).toEqual(["remote"]);
+	});
+
 	it("saves a removal from a confirmed surface without asking", async () => {
 		writeFileSync(
 			file,
