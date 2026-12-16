@@ -307,6 +307,38 @@ describe('lockfile', () => {
       expect(serializeLockfile(empty, 'toml')).not.toContain('providerConfig');
     });
 
+    it('forget drops pins by id, or all of them, and keeps providerConfig', () => {
+      const entry = {
+        provider: 'gemini-cli',
+        configPath: '.gemini/settings.json',
+        keyPath: ['context', 'fileName'],
+        values: ['GEMINI.md'],
+        createdKey: true,
+      };
+      const seed = new LockfileBuilder(null);
+      seed.upsertSkill(sampleSkill);
+      seed.upsertPlugin(samplePlugin);
+      seed.setProviderConfig([entry]);
+      const initial = seed.build();
+
+      const some = new LockfileBuilder(initial);
+      some.forget(['my-plugin', 'not-there']);
+      expect(some.build().skills.map((s) => s.id)).toEqual(['my-skill']);
+      expect(some.build().plugins).toEqual([]);
+
+      const all = new LockfileBuilder(initial);
+      all.forget();
+      const built = all.build();
+      expect(built.skills).toEqual([]);
+      expect(built.plugins).toEqual([]);
+      expect(built.providerConfig).toEqual([entry]);
+
+      // Re-upserting the same pins after a forget is a no-op for the file.
+      all.upsertSkill(sampleSkill);
+      all.upsertPlugin(samplePlugin);
+      expect(all.build().generatedAt).toBe(initial.generatedAt);
+    });
+
     it('drops invalid providerConfig entries', async () => {
       const warnSpy = spyOn(logger, 'warn').mockImplementation(() => {});
       writeFileSync(

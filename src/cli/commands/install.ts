@@ -67,6 +67,7 @@ export async function installCommand(
   let passthrough = false;
   let persistProviders = true;
   let dryRun = false;
+  let upgrade: true | string[] | undefined;
   if (typeof envFileOrOptions === 'object' && envFileOrOptions !== null) {
     envFile = envFileOrOptions.envFile;
     flagProvider = envFileOrOptions.provider;
@@ -82,6 +83,7 @@ export async function installCommand(
     passthrough = !!envFileOrOptions.passthrough;
     if (envFileOrOptions.persistProviders === false) persistProviders = false;
     dryRun = !!envFileOrOptions.dryRun;
+    upgrade = envFileOrOptions.upgrade;
   } else {
     envFile = envFileOrOptions;
   }
@@ -113,6 +115,7 @@ export async function installCommand(
       skipCredentialOpen,
       persistProviders,
       dryRun,
+      upgrade,
       // Only refuse wrap cwd when the caller did not pass an explicit projectPath
       // (wrap itself always passes one).
       refuseWrapCwd:
@@ -137,6 +140,7 @@ async function installCommandBody(opts: {
   persistProviders: boolean;
   refuseWrapCwd: boolean;
   dryRun: boolean;
+  upgrade: true | string[] | undefined;
 }): Promise<void> {
   const {
     envFile,
@@ -148,6 +152,7 @@ async function installCommandBody(opts: {
     persistProviders,
     refuseWrapCwd,
     dryRun,
+    upgrade,
   } = opts;
   const projectPath = opts.projectPath;
   const identityPath = opts.identityPath;
@@ -211,6 +216,7 @@ async function installCommandBody(opts: {
   if (noCache && existingLockfile?.providerConfig) {
     lockBuilder.setProviderConfig(existingLockfile.providerConfig);
   }
+  if (upgrade) lockBuilder.forget(upgrade === true ? undefined : upgrade);
   const mcpUrl = `${serverStatus.url}/${projectId}/mcp`;
 
   let resolvedProviders: string[];

@@ -109,6 +109,12 @@ export interface InstallOptions {
    * and exit without starting the server, writing hooks, or mutating the lock.
    */
   dryRun?: boolean;
+  /**
+   * `capa upgrade`: drop the lock pins for these ids (`true` = every pin)
+   * before resolving, so floating requests move to the newest allowed version.
+   * Unlike `noCache`, the on-disk cache is kept.
+   */
+  upgrade?: true | string[];
 }
 
 export type GetRepoSnapshotFn = (

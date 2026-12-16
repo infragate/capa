@@ -347,6 +347,33 @@ describe('cache', () => {
       expect(existsSync(join(second.snapshotDir, 'v2.md'))).toBe(true);
     });
 
+    it('moves a branch version to a commit pushed after the mirror was cloned (#371)', async () => {
+      const fx = await makeMutableFixture('stale-branch-fixture.git-src');
+
+      const first = await getOrCreateSnapshot({
+        platform: 'github',
+        repoPath: 'owner/stale-branch',
+        authFetch: noAuthFetch,
+        repoUrl: fx.url,
+        version: 'main',
+      });
+      expect(existsSync(join(first.snapshotDir, 'late.md'))).toBe(false);
+
+      const latestSha = await fx.addCommit('late.md', 'late\n');
+
+      // No lock pin, so the pre-existing mirror must be fetched before the
+      // branch resolves, instead of returning the cached branch tip.
+      const second = await getOrCreateSnapshot({
+        platform: 'github',
+        repoPath: 'owner/stale-branch',
+        authFetch: noAuthFetch,
+        repoUrl: fx.url,
+        version: 'main',
+      });
+      expect(second.resolvedSha).toBe(latestSha);
+      expect(existsSync(join(second.snapshotDir, 'late.md'))).toBe(true);
+    });
+
     it('tracks HEAD when plain semver tags were abandoned for prefixed ones (#382)', async () => {
       const fx = await makeMutableFixture('prefixed-tag-fixture.git-src');
       await execAsync(`git tag v1.6.0`, { cwd: fx.repoDir });

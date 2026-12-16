@@ -204,8 +204,13 @@ flowchart TD
   `github`/`gitlab` skill, plugin, and hook source. The reader recognizes YAML, JSON, and TOML at the active path without writing or moving files. Wrap uses a private root lock. Unrelated locks stay untouched. The lockfile is built
   incrementally during install (`ctx.lockBuilder.upsertSkill / upsertPlugin
   / upsertHook`) and pruned to the current set of IDs at the end.
-  `--no-cache` disables both lockfile lookups and the on-disk snapshot
-  cache.
+  An entry is reused while its requested `version`/`ref` still matches the
+  capabilities file. Without a pin, a floating request (unpinned, or a
+  branch/tag `version`) fetches the cached mirror before resolving, so a
+  branch tip is never stale. `capa upgrade [ids...]` drops the pins (all, or
+  the ids given) via `LockfileBuilder.forget` before install, keeping
+  `providerConfig` and the cache. `--no-cache` disables lockfile lookups and
+  wipes the per-repo snapshot cache.
 - **Web UI uploads**. Local skill/rule/agent uploads go to `.capa/imports/`
   when the winning capabilities file is at the project root, or to
   `.config/capa/{skills,rules,instructions}/` when it is under

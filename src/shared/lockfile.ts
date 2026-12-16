@@ -537,6 +537,26 @@ export class LockfileBuilder {
 		this.plugins.delete(id);
 	}
 
+	/**
+	 * Drop the skill, plugin and hook pins for these ids (all of them when no
+	 * ids are given) so the next resolve moves them to the newest version the
+	 * capabilities file allows. `providerConfig` and the initial semantic key
+	 * are kept, so a no-op `capa upgrade` still leaves the lockfile untouched.
+	 */
+	forget(ids?: Iterable<string>): void {
+		if (!ids) {
+			this.skills.clear();
+			this.plugins.clear();
+			this.hooks.clear();
+			return;
+		}
+		for (const id of ids) {
+			this.skills.delete(id);
+			this.plugins.delete(id);
+			this.hooks.delete(id);
+		}
+	}
+
 	upsertHook(entry: LockHookEntry): void {
 		this.hooks.set(entry.id, entry);
 	}
@@ -616,7 +636,7 @@ export class LockfileBuilder {
 				: {}),
 		};
 		// Only restamp generator/generatedAt when the pins changed, so a no-op
-		// install after a capa upgrade leaves the lockfile untouched.
+		// install after a capa update leaves the lockfile untouched.
 		if (
 			this.initialSemanticKey === null ||
 			lockfileSemanticKey(lockfile) !== this.initialSemanticKey
