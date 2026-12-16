@@ -110,9 +110,13 @@ describe('plugin skills with the same name (#330)', () => {
     const result = await run({ plugins: bothPlugins });
 
     expect(result.warnings.some((w) => w.includes('symlink'))).toBe(false);
-    expect(result.failures).toHaveLength(2);
-    expect(result.failures[0]).toContain('Refusing to install through symlink');
-    expect(result.failures[1]).toBe('2 plugin skill(s) not installed because of the problem above: handoff, paad-handoff');
+    expect(result.failures).toEqual([]);
+    expect(result.skillFailures.count).toBe(2);
+    expect(result.skillFailures.messages).toHaveLength(2);
+    expect(result.skillFailures.messages[0]).toContain('Refusing to install through symlink');
+    expect(result.skillFailures.messages[1]).toBe(
+      '2 plugin skill(s) not installed for claude-code because of the problem above: handoff, paad-handoff',
+    );
   });
 
   it('keeps a renamed skill in the plugin agent that uses it', async () => {

@@ -35,6 +35,15 @@ describe('reportPluginResults', () => {
     expect(c.warnings).toEqual([]);
   });
 
+  it('counts every blocked plugin skill, not every grouped line', () => {
+    const c = ctx(1, 1);
+    const skillFailures = { messages: ['blocked', '3 plugin skill(s) not installed for cursor because of the problem above: a, b, c'], count: 3 };
+    expect(reportPluginResults(c, { warnings: [], failures: [], skillFailures })).toBe(true);
+    expect(c.failed).toBe(3);
+    expect(c.failures).toEqual(skillFailures.messages);
+    expect(c.warnings).toEqual([]);
+  });
+
   it('leaves a clean resolve alone', () => {
     const c = ctx(2, 2);
     expect(reportPluginResults(c, { warnings: [NOTE], failures: [] })).toBe(true);

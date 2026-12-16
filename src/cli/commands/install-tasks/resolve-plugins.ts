@@ -20,7 +20,11 @@ import { raiseInstallError, recordInstallFailure } from './install-error-policy'
  */
 export function reportPluginResults(
   ctx: InstallCtx,
-  { warnings, failures }: { warnings: string[]; failures: string[] },
+  {
+    warnings,
+    failures,
+    skillFailures,
+  }: { warnings: string[]; failures: string[]; skillFailures?: { messages: string[]; count: number } },
 ): boolean {
   // `failures` are also in `warnings`; match them exactly, never by wording.
   const failed = new Set(failures);
@@ -32,6 +36,11 @@ export function reportPluginResults(
     return false;
   }
   for (const failure of failures) recordInstallFailure(ctx, failure);
+  if (skillFailures && skillFailures.count > 0) {
+    for (const message of skillFailures.messages) recordInstallFailure(ctx, message);
+    // A grouped line stands for several skills: count each failed skill install.
+    ctx.failed += skillFailures.count - skillFailures.messages.length;
+  }
   return true;
 }
 
@@ -41,7 +50,7 @@ export function resolvePluginsTask(): Task<InstallCtx> {
     task: async (ctx) => {
       const authFetch = createAuthenticatedFetch(ctx.db);
       try {
-        const { mergedCapabilities, tempDirsToCleanup, warnings, failures } =
+        const { mergedCapabilities, tempDirsToCleanup, warnings, failures, skillFailures } =
           await resolvePlugins(
             ctx.capabilities,
             ctx.projectPath,
@@ -54,7 +63,7 @@ export function resolvePluginsTask(): Task<InstallCtx> {
             { noCache: ctx.noCache, materializeProjectSkills: !ctx.noProjectWrites },
           );
         ctx.capabilitiesToUse = mergedCapabilities;
-        if (!reportPluginResults(ctx, { warnings, failures })) return;
+        if (!reportPluginResults(ctx, { warnings, failures, skillFailures })) return;
         for (const dir of tempDirsToCleanup) {
           try {
             rmSync(dir, { recursive: true, force: true });

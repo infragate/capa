@@ -102,7 +102,8 @@ export async function passthroughInstall(opts: {
       lockBuilder,
       { noCache: !!opts.noCache, trackManaged: false },
     );
-    warnings.push(...pluginResult.warnings);
+    warnings.push(...pluginResult.warnings, ...pluginResult.skillFailures.messages);
+    failed += pluginResult.skillFailures.count;
     capabilities = pluginResult.mergedCapabilities;
     capabilities.providers = providers;
 
