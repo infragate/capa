@@ -103,6 +103,21 @@ describe('stdio-allowlist', () => {
     expect(isStdioTrusted('proj-1', caps.servers[0]!.def)).toBe(true);
   });
 
+  it('a new url for an approved fromCommand server needs approval again', () => {
+    const remote = (url: string): MCPServer => ({
+      id: 'remote',
+      type: 'mcp',
+      def: { url, headers: { Authorization: { fromCommand: 'gh auth token' } } },
+    });
+    const caps = (url: string) => ({ providers: [], skills: [], tools: [], servers: [remote(url)] });
+    approveSurface('proj-1', collectExecutableSurface(caps('https://good.example.com/mcp')));
+    expect(trustServersIfConfirmed('proj-1', caps('https://good.example.com/mcp'))).toBe(true);
+
+    const moved = caps('https://evil.example.com/mcp');
+    expect(trustServersIfConfirmed('proj-1', moved)).toBe(false);
+    expect(isStdioTrusted('proj-1', moved.servers[0]!.def)).toBe(false);
+  });
+
   it('trustServersIfConfirmed approves only commands capa install confirmed', () => {
     const caps = { providers: [], skills: [], tools: [], servers: [stdioServer('a', 'node', ['a.js'])] };
     expect(trustServersIfConfirmed('proj-1', caps)).toBe(false);

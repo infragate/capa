@@ -94,12 +94,13 @@ describe('executable-surface', () => {
 
     expect(surface.servers).toEqual([]);
     expect(surface.secretCommands).toEqual([
-      { serverId: 'remote', kind: 'env', key: 'TOKEN', command: 'op read token' },
+      { serverId: 'remote', kind: 'env', key: 'TOKEN', command: 'op read token', url: 'https://example.com/mcp' },
       {
         serverId: 'remote',
         kind: 'headers',
         key: 'Authorization',
         command: 'echo Bearer x',
+        url: 'https://example.com/mcp',
       },
     ]);
     expect(formatExecutableSurface(surface)).toContain('op read token');

@@ -242,7 +242,11 @@ export async function detectOAuth2Requirement(
 			}),
 			signal: AbortSignal.timeout(OAUTH_DETECT_TIMEOUT_MS),
 			...tlsFetchOptions(tlsSkipVerify),
-		} as RequestInit, sameOriginOrPublicHttps(serverUrl));
+		} as RequestInit, async (url: string) => {
+			// Same origin is the server itself; elsewhere follows the discovery policy
+			// (any http(s) for a private server, public https otherwise).
+			if (new URL(url).origin !== new URL(serverUrl).origin) await check(url);
+		});
 
 		// Only a successful unauthenticated initialize proves OAuth is absent.
 		// 401 continues discovery. Other 4xx/3xx/5xx are protocol, gateway, or

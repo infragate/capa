@@ -50,6 +50,8 @@ export interface SurfaceSecretCommand {
   kind: 'env' | 'headers';
   key: string;
   command: string;
+  /** Where a remote server sends the command's output: a new url needs approval again. */
+  url?: string;
 }
 
 export interface ExecutableSurface {
@@ -73,6 +75,7 @@ function collectFromCommandEntries(
   kind: 'env' | 'headers',
   record: Record<string, SecretValue> | undefined,
   out: SurfaceSecretCommand[],
+  url?: string,
 ): void {
   if (!record) return;
   for (const [key, value] of Object.entries(record)) {
@@ -83,7 +86,7 @@ function collectFromCommandEntries(
       typeof value.fromCommand === 'string' &&
       value.fromCommand.length > 0
     ) {
-      out.push({ serverId, kind, key, command: value.fromCommand });
+      out.push({ serverId, kind, key, command: value.fromCommand, ...(url ? { url } : {}) });
     }
   }
 }
@@ -92,8 +95,8 @@ export function collectExecutableSurface(capabilities: Capabilities): Executable
   const servers: SurfaceServer[] = [];
   const secretCommands: SurfaceSecretCommand[] = [];
   for (const server of capabilities.servers ?? []) {
-    collectFromCommandEntries(server.id, 'env', server.def?.env, secretCommands);
-    collectFromCommandEntries(server.id, 'headers', server.def?.headers, secretCommands);
+    collectFromCommandEntries(server.id, 'env', server.def?.env, secretCommands, server.def?.url);
+    collectFromCommandEntries(server.id, 'headers', server.def?.headers, secretCommands, server.def?.url);
 
     const cmd = server.def?.cmd;
     if (!cmd) continue;
@@ -194,7 +197,7 @@ export function formatExecutableSurface(surface: ExecutableSurface): string {
   if (surface.secretCommands.length > 0) {
     lines.push('MCP secret commands (fromCommand):');
     for (const entry of surface.secretCommands) {
-      lines.push(`  - ${entry.serverId} ${entry.kind}.${entry.key}: ${entry.command}`);
+      lines.push(`  - ${entry.serverId} ${entry.kind}.${entry.key}: ${entry.command}${entry.url ? ` (sent to ${entry.url})` : ''}`);
     }
   }
   if (surface.hooks.length > 0) {
