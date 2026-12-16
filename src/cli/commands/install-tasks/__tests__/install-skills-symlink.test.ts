@@ -5,6 +5,7 @@ import { tmpdir } from 'os';
 import { validateInstallPathsTask } from '../validate-install-paths';
 import { installSkillsTask } from '../install-skills';
 import type { InstallCtx } from '../context';
+import { CapaDatabase } from '../../../../db/database';
 
 let dir: string;
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -50,6 +51,55 @@ describe('installSkillsTask with a symlinked skills dir', () => {
     // Both are about the project's layout: running again won't fix them.
     expect(ctx.setupFailures).toEqual(ctx.failures);
     // The symlink itself, plus each of the three skills.
+    expect(ctx.failed).toBe(4);
+    expect(task.title).toBe('Installing skills — 3 of 3 failed');
+  });
+});
+
+describe('installSkillsTask with one agent blocked and one writable', () => {
+  it('counts a skill that also failed for the writable agent once, on top of the blocked ones', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'capa-skills-mixed-'));
+    const projectPath = join(dir, 'project');
+    mkdirSync(join(dir, 'outside'));
+    mkdirSync(join(projectPath, '.claude'), { recursive: true });
+    symlinkSync(join(dir, 'outside'), join(projectPath, '.claude', 'skills'), 'junction');
+    const dbDir = mkdtempSync(join(tmpdir(), 'capa-skills-mixed-db-'));
+    const db = new CapaDatabase(join(dbDir, 'capa.db'));
+    db.upsertProject({ id: 'p', path: projectPath });
+
+    const skills = [
+      { id: 'broken', type: 'local' as const, def: { path: 'missing' } },
+      ...['b', 'c'].map((id) => ({ id, type: 'inline' as const, def: { content: `# ${id}` } })),
+    ];
+    const ctx = {
+      projectPath,
+      projectId: 'p',
+      resolvedProviders: ['claude-code', 'cursor'],
+      capabilitiesToUse: { providers: ['claude-code', 'cursor'], skills },
+      capabilitiesFile: { path: join(projectPath, 'capabilities.yaml') },
+      installErrorMode: 'warn',
+      failed: 0,
+      added: 0,
+      skipped: 0,
+      warnings: [],
+      errors: [],
+      resolvedRepos: new Map(),
+      db,
+      settings: {},
+    } as unknown as InstallCtx;
+    const task = { output: '', title: '' };
+    try {
+      await validateInstallPathsTask().task(ctx, task as never);
+      await installSkillsTask().task(ctx, task as never);
+    } finally {
+      db.close();
+      try {
+        rmSync(dbDir, { recursive: true, force: true });
+      } catch {}
+    }
+
+    expect(ctx.failures!.some((m) => m.startsWith('Skill "broken" failed'))).toBe(true);
+    // The blocked root, plus each of the three skills once.
     expect(ctx.failed).toBe(4);
     expect(task.title).toBe('Installing skills — 3 of 3 failed');
   });

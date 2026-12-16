@@ -31,7 +31,7 @@ import { isVerbose } from '../../../ui';
 import * as repoSnapshot from './repo-snapshot';
 import { findSkillsInDirectory, readSkillFromDirectory } from './skill-discovery';
 import type { SkillInstallOutcome } from '../context';
-import { prepareSkillDir } from './skill-dest';
+import { forgetManagedDir, prepareSkillDir, recordManagedDir } from './skill-dest';
 
 /** An HTML document (e.g. a repository web page), which is never a SKILL.md. */
 export function looksLikeHtml(text: string): boolean {
@@ -415,8 +415,8 @@ export async function installOneSkill(
         // A shared folder is managed for this agent too. A skill's own source
         // never is: a stale row (written through the link by an old version)
         // would let cleanup delete it.
-        if (plan.reason === 'shared') db.addManagedFile(projectId, skillDir);
-        else db.removeManagedFile(projectId, skillDir);
+        if (plan.reason === 'shared') recordManagedDir(db, projectId, projectPath, skillDir);
+        else forgetManagedDir(db, projectId, projectPath, skillDir);
       }
       continue;
     }
@@ -444,7 +444,7 @@ export async function installOneSkill(
     }
 
     if (trackManaged) {
-      db.addManagedFile(projectId, skillDir);
+      recordManagedDir(db, projectId, projectPath, skillDir);
     }
   }
 

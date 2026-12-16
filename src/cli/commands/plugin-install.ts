@@ -34,7 +34,7 @@ import { getProvider, getProviderByPluginProviderId, resolveProviderId } from '.
 import { shellQuoteArg } from '../../shared/providers/hook-handlers';
 import { getGitProvider } from '../../shared/git-providers/registry';
 import { assertSafeRepoPath } from '../../shared/repo-file';
-import { prepareSkillDir } from './install-tasks/helpers/skill-dest';
+import { prepareSkillDir, recordManagedDir } from './install-tasks/helpers/skill-dest';
 import {
   describeUnsafeCapabilityId,
   isSafeCapabilityId,
@@ -488,7 +488,7 @@ export async function resolvePlugins(
           continue;
         }
         if (plan.action === 'skip') {
-          if (trackManaged && plan.reason === 'shared') db.addManagedFile(projectId, destSkillDir);
+          if (trackManaged && plan.reason === 'shared') recordManagedDir(db, projectId, projectPath, destSkillDir);
           continue;
         }
         mkdirSync(resolve(destSkillDir, '..'), { recursive: true });
@@ -510,7 +510,7 @@ export async function resolvePlugins(
         }
         if (renamed) setSkillMdName(join(destSkillDir, 'SKILL.md'), entryId);
         if (trackManaged) {
-          db.addManagedFile(projectId, destSkillDir);
+          recordManagedDir(db, projectId, projectPath, destSkillDir);
         }
       } catch (err: any) {
         if (err instanceof BlockedPhraseError) {

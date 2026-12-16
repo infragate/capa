@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { CapaDatabase } from '../../../../../db/database';
@@ -92,13 +92,29 @@ describe('installOneSkill through in-project folder links', () => {
     expect(existsSync(join(src, 'SKILL.md'))).toBe(true);
   });
 
-  it('recognises a managed row written through the link by an older capa', async () => {
+  it('does not take over a folder through a link from a row that names only the link path', async () => {
     mkdirSync(join(projectPath, 'skills', 'old'));
     writeFileSync(join(projectPath, 'skills', 'old', 'SKILL.md'), '# Old\n');
-    // Pre-2.1 rows are the lexical link path.
+    // Rows from before capa followed links name only the link path, not where it led.
     db.addManagedFile('proj', join(projectPath, '.cursor', 'skills', 'old'));
-    expect(await install({ id: 'old', type: 'inline', def: { content: '# New\n' } })).toBe('installed');
-    expect(readFileSync(join(projectPath, 'skills', 'old', 'SKILL.md'), 'utf8')).toBe('# New\n');
+    await expect(install({ id: 'old', type: 'inline', def: { content: '# New\n' } })).rejects.toThrow(/not managed by capa/);
+    expect(readFileSync(join(projectPath, 'skills', 'old', 'SKILL.md'), 'utf8')).toBe('# Old\n');
+  });
+
+  it('does not replace a hand-written skill after a link is pointed at another folder', async () => {
+    expect(await install({ id: 'hello', type: 'inline', def: { content: '# Hello\n' } })).toBe('installed');
+    mkdirSync(join(projectPath, 'mine', 'hello'), { recursive: true });
+    writeFileSync(join(projectPath, 'mine', 'hello', 'SKILL.md'), '# Mine\n');
+    // Remove the link only (rmSync can't remove a Windows junction).
+    try {
+      unlinkSync(join(projectPath, '.claude', 'skills'));
+    } catch {
+      rmdirSync(join(projectPath, '.claude', 'skills'));
+    }
+    symlinkSync(join(projectPath, 'mine'), join(projectPath, '.claude', 'skills'), 'junction');
+
+    await expect(install({ id: 'hello', type: 'inline', def: { content: '# Again\n' } })).rejects.toThrow(/not managed by capa/);
+    expect(readFileSync(join(projectPath, 'mine', 'hello', 'SKILL.md'), 'utf8')).toBe('# Mine\n');
   });
 
   it('still refuses to overwrite a hand-written skill in the shared folder', async () => {

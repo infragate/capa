@@ -356,11 +356,12 @@ export class ApplyRunner {
 		const setup = new Set(ctx.setupFailures ?? []);
 		const errors = [...ctx.failures, ...ctx.errors].filter((e) => !setup.has(e));
 		if (outcome.error !== undefined) {
-			errors.push(
+			const message =
 				outcome.error instanceof Error
 					? outcome.error.message
-					: String(outcome.error),
-			);
+					: String(outcome.error);
+			// Stop mode throws the setup failure it just recorded: still setup.
+			if (!setup.has(message)) errors.push(message);
 		}
 		const result = emptyResult(applyId, {
 			completed: outcome.completed,

@@ -222,6 +222,23 @@ describe('installRules with a blocked rules folder', () => {
     expect(existsSync(join(tempDir, 'outside', 'style.md'))).toBe(false);
   });
 
+  it('keeps writing an agent\'s later rules after one file fails', () => {
+    mkdirSync(join(projectPath, '.cursor', 'rules'), { recursive: true });
+    // The first rule's file is a link out of the project.
+    symlinkSync(join(tempDir, 'outside'), join(projectPath, '.cursor', 'rules', 'a.mdc'), 'junction');
+    const two: Rule[] = [
+      { id: 'a', type: 'inline', content: 'A.' },
+      { id: 'b', type: 'inline', content: 'B.' },
+    ];
+    const result = installRules(projectPath, two, ['cursor'], new Map([['a', 'A.'], ['b', 'B.']]), {
+      quiet: true,
+      collectFailures: true,
+    });
+    expect(result.failures).toHaveLength(1);
+    expect(existsSync(join(projectPath, '.cursor', 'rules', 'b.mdc'))).toBe(true);
+    expect(result.installedRuleIds).toEqual(['b']);
+  });
+
   it('throws the failures when the caller does not collect them, after writing the rest', () => {
     expect(() => installRules(projectPath, rules, ['claude-code', 'cursor'], bodies(), { quiet: true })).toThrow(
       /outside this project/,

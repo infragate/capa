@@ -37,6 +37,8 @@ export function installSkillsTask(): Task<InstallCtx> {
       const totalSkills = skills.length;
       const failedBefore = ctx.failed;
       const sameAsReported: Record<string, string[]> = {};
+      /** Skills that failed for an agent capa could write to (counted already). */
+      const failedIds = new Set<string>();
 
       for (let i = 0; i < totalSkills; i++) {
         const skill = skills[i];
@@ -63,6 +65,7 @@ export function installSkillsTask(): Task<InstallCtx> {
           const message = err instanceof Error ? err.message : String(err);
           // A root problem already reported (e.g. a symlinked skills dir) fails
           // every skill the same way: say it once, not once per skill.
+          failedIds.add(skill.id);
           if (ctx.failures?.includes(message)) {
             (sameAsReported[message] ??= []).push(skill.id);
             continue;
@@ -77,6 +80,7 @@ export function installSkillsTask(): Task<InstallCtx> {
         if (outcome === 'installed') ctx.added++;
         else if (outcome === 'skipped') ctx.skipped++;
         else {
+          failedIds.add(skill.id);
           recordInstallFailure(ctx, `Skill "${skill.id}" failed (see logs above)`);
         }
       }
@@ -98,8 +102,9 @@ export function installSkillsTask(): Task<InstallCtx> {
           markSetupFailure(ctx, line);
           recordInstallFailure(ctx, line);
         }
-        // Every skill is missing for some agent: count each skill once.
-        ctx.failed = failedBefore + totalSkills;
+        // Every skill is missing for some agent: count each skill once, on top
+        // of the failures already counted (each line above counted one).
+        ctx.failed += totalSkills - failedIds.size - blockedProviders.length;
       }
 
       const failedInTask = ctx.failed - failedBefore;

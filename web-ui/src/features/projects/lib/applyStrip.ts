@@ -42,7 +42,8 @@ export function applyStripView(
       failed: !last.completed,
       messages,
       setup,
-      retry: !last.completed || last.errors.length > 0,
+      // A run stopped by the project's layout alone can't be fixed by running again.
+      retry: last.errors.length > 0 || (!last.completed && setup.length === 0),
       notices: last.notices,
       needsCredentials: last.needsCredentials,
     };

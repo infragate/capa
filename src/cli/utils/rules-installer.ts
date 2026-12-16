@@ -310,61 +310,66 @@ export function installRules(
     if (applicableRules.length === 0) continue;
 
     // One blocked rules folder fails this agent only, not every agent's rules.
+    const rulesDir = join(projectPath, provider.rules.dir);
     try {
-      const rulesDir = join(projectPath, provider.rules.dir);
       assertCapaOwnedInstallPath(projectPath, rulesDir);
       mkdirSync(rulesDir, { recursive: true });
-
-      for (const rule of applicableRules) {
-        if (!isSafeCapabilityId(rule.id)) {
-          taskLog(`  ⚠ Skipping rule "${rule.id}": ${describeUnsafeCapabilityId('Rule', rule.id)}`);
-          continue;
-        }
-
-        const content = resolvedContent.get(rule.id);
-        if (!content) continue;
-
-        let fileContent = '';
-        let body = content;
-        if (provider.rules.frontmatter === 'yaml' && provider.rules.fieldMap) {
-          const fm = buildRuleFrontmatter(provider.rules, rule);
-          const parsed = parseLeadingFrontmatter(body);
-          if (parsed) {
-            body = parsed.rest;
-            // Merge source extras after capa's fields: capa wins on literal-key
-            // collisions, and any source synonym for an `appliesTo` field capa
-            // already emitted (e.g. source `globs:` when capa wrote `paths:`)
-            // is dropped so the same concept isn't duplicated.
-            const appliesToKey = provider.rules.fieldMap.appliesTo;
-            const capaEmitsAppliesTo = !!appliesToKey && appliesToKey in fm;
-            const synonyms = capaEmitsAppliesTo ? appliesToSynonyms() : null;
-            for (const [k, v] of Object.entries(parsed.data)) {
-              if (k in fm) continue;
-              if (synonyms?.has(k)) continue;
-              fm[k] = v;
-            }
-          }
-          if (Object.keys(fm).length > 0) {
-            fileContent = buildYamlFrontmatter(fm) + '\n';
-          }
-        }
-        fileContent += body;
-        if (!fileContent.endsWith('\n')) fileContent += '\n';
-
-        const filePath = assertSafeRepoPath(
-          rulesDir,
-          `${rule.id}${provider.rules.extension}`,
-        );
-        assertCapaOwnedInstallPath(projectPath, filePath);
-        writeFileSync(filePath, fileContent, 'utf-8');
-        installedRuleIds.add(rule.id);
-        if (!options.quiet) {
-          taskLog(`  ✓ ${provider.rules.dir}/${rule.id}${provider.rules.extension} written (${provider.displayName})`);
-        }
-        options.onFileWritten?.(filePath);
-      }
     } catch (err: unknown) {
       failures.push(err instanceof Error ? err.message : String(err));
+      continue;
+    }
+
+    for (const rule of applicableRules) {
+      if (!isSafeCapabilityId(rule.id)) {
+        taskLog(`  ⚠ Skipping rule "${rule.id}": ${describeUnsafeCapabilityId('Rule', rule.id)}`);
+        continue;
+      }
+
+      const content = resolvedContent.get(rule.id);
+      if (!content) continue;
+
+      let fileContent = '';
+      let body = content;
+      if (provider.rules.frontmatter === 'yaml' && provider.rules.fieldMap) {
+        const fm = buildRuleFrontmatter(provider.rules, rule);
+        const parsed = parseLeadingFrontmatter(body);
+        if (parsed) {
+          body = parsed.rest;
+          // Merge source extras after capa's fields: capa wins on literal-key
+          // collisions, and any source synonym for an `appliesTo` field capa
+          // already emitted (e.g. source `globs:` when capa wrote `paths:`)
+          // is dropped so the same concept isn't duplicated.
+          const appliesToKey = provider.rules.fieldMap.appliesTo;
+          const capaEmitsAppliesTo = !!appliesToKey && appliesToKey in fm;
+          const synonyms = capaEmitsAppliesTo ? appliesToSynonyms() : null;
+          for (const [k, v] of Object.entries(parsed.data)) {
+            if (k in fm) continue;
+            if (synonyms?.has(k)) continue;
+            fm[k] = v;
+          }
+        }
+        if (Object.keys(fm).length > 0) {
+          fileContent = buildYamlFrontmatter(fm) + '\n';
+        }
+      }
+      fileContent += body;
+      if (!fileContent.endsWith('\n')) fileContent += '\n';
+
+      let filePath: string;
+      try {
+        filePath = assertSafeRepoPath(rulesDir, `${rule.id}${provider.rules.extension}`);
+        assertCapaOwnedInstallPath(projectPath, filePath);
+        writeFileSync(filePath, fileContent, 'utf-8');
+      } catch (err: unknown) {
+        // One file that can't be written doesn't stop the agent's other rules.
+        failures.push(err instanceof Error ? err.message : String(err));
+        continue;
+      }
+      installedRuleIds.add(rule.id);
+      if (!options.quiet) {
+        taskLog(`  ✓ ${provider.rules.dir}/${rule.id}${provider.rules.extension} written (${provider.displayName})`);
+      }
+      options.onFileWritten?.(filePath);
     }
   }
 

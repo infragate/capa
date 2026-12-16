@@ -1,7 +1,8 @@
 import { existsSync, realpathSync } from 'fs';
 import { rm } from 'fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'path';
-import { isCapaOwnedInstallPath, resolveInstallDest, sameRealPath } from '../../shared/install-path-guard';
+import { isCapaOwnedInstallPath } from '../../shared/install-path-guard';
+import { linkedRealPath, managedOwns } from './install-tasks/helpers/skill-dest';
 import { isUnderWrapWorkspacesDir } from '../../shared/workspaces/paths';
 import { canonicalizePath, detectCapabilitiesFile } from '../../shared/paths';
 import { parseCapabilitiesFile } from '../../shared/capabilities';
@@ -104,7 +105,7 @@ async function cleanSkillInstallDirs(
       if (overlapsAny(skillDir, localSources)) continue;
       // Through a folder link the skill sits in a folder others share (e.g.
       // the project's own skills/): delete only what capa recorded writing.
-      if (!isManagedThroughLink(projectPath, skillDir, managedFiles)) continue;
+      if (!ownedIfLinked(projectPath, skillDir, managedFiles)) continue;
       try {
         await rm(skillDir, { recursive: true, force: true });
         removed++;
@@ -121,17 +122,14 @@ async function cleanSkillInstallDirs(
   return removed;
 }
 
-/** False when `dir` is reached through a folder link and no managed row is that real folder. */
-function isManagedThroughLink(projectPath: string, dir: string, managedFiles: string[]): boolean {
-  const real = resolveInstallDest(projectPath, dir);
-  if (sameRealPath(real, resolve(dir))) return true;
-  return managedFiles.some((m) => {
-    try {
-      return sameRealPath(realpathSync(m), real);
-    } catch {
-      return false;
-    }
-  });
+/** False when `dir` is reached through a folder link capa didn't record writing through (see managedOwns). */
+function ownedIfLinked(projectPath: string, dir: string, managedFiles: string[]): boolean {
+  try {
+    if (linkedRealPath(projectPath, dir) === null) return true;
+  } catch {
+    return false;
+  }
+  return managedOwns(projectPath, dir, managedFiles);
 }
 
 /** True when `dir` is, contains, or sits inside one of `paths`. */
@@ -243,6 +241,12 @@ export async function cleanProject(opts: CleanProjectOptions): Promise<CleanProj
     // its stale record is dropped.
     if (overlapsAny(filePath, localSkillSources)) {
       warnings.push(`Kept ${filePath}: it is a local skill source declared in the capabilities file.`);
+    } else if (
+      existsSync(filePath) &&
+      managedFilesOnRealProject(projectPath, [filePath]).length > 0 &&
+      !ownedIfLinked(projectPath, filePath, managedFiles)
+    ) {
+      warnings.push(`Kept ${filePath}: a folder link now points somewhere capa didn't write.`);
     } else if (existsSync(filePath)) {
       try {
         await rm(filePath, { recursive: true, force: true });

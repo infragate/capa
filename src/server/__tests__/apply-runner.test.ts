@@ -18,10 +18,12 @@ import {
 
 const PROJECT_ID = "apply-runner-test";
 
-function capsYaml(opts: { skill?: string; server?: boolean; blocked?: boolean } = {}): string {
+function capsYaml(opts: { skill?: string; server?: boolean; blocked?: boolean; stop?: boolean } = {}): string {
 	const lines = ["providers:", "  - cursor"];
+	if (opts.blocked || opts.stop) lines.push("options:");
+	if (opts.stop) lines.push("  onInstallError: stop");
 	if (opts.blocked) {
-		lines.push("options:", "  security:", "    blockedPhrases:", "      - forbidden-words");
+		lines.push("  security:", "    blockedPhrases:", "      - forbidden-words");
 	}
 	lines.push("skills:");
 	if (opts.skill) {
@@ -254,6 +256,27 @@ describe("ApplyRunner (Web UI saves applied to the project, #375)", () => {
 			expect(result.errors).toEqual([]);
 			const shown = [...result.setup, ...result.errors, ...result.warnings];
 			expect(new Set(shown).size).toBe(shown.length);
+		} finally {
+			rmSync(outside, { recursive: true, force: true });
+		}
+	});
+
+	it("keeps a blocked folder a setup problem when stop mode ends the run on it", async () => {
+		const yaml = capsYaml({ skill: "Hello there.", stop: true });
+		writeFileSync(join(projectPath, "capabilities.yaml"), yaml);
+		confirmSurface(yaml);
+		const outside = mkdtempSync(join(tmpdir(), "capa-apply-outside-"));
+		mkdirSync(join(projectPath, ".cursor"));
+		symlinkSync(outside, join(projectPath, ".cursor", "skills"), "junction");
+		try {
+			const r = runner();
+			r.schedule(PROJECT_ID);
+			await r.whenIdle(PROJECT_ID);
+
+			const [result] = done();
+			expect(result.completed).toBe(false);
+			expect(result.setup.some((m) => m.includes("outside this project"))).toBe(true);
+			expect(result.errors).toEqual([]);
 		} finally {
 			rmSync(outside, { recursive: true, force: true });
 		}
