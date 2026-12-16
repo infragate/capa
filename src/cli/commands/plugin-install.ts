@@ -34,7 +34,7 @@ import { getProvider, getProviderByPluginProviderId, resolveProviderId } from '.
 import { shellQuoteArg } from '../../shared/providers/hook-handlers';
 import { getGitProvider } from '../../shared/git-providers/registry';
 import { assertSafeRepoPath } from '../../shared/repo-file';
-import { assertCapaOwnedInstallPath } from '../../shared/install-path-guard';
+import { prepareSkillDir, recordManagedDir } from './install-tasks/helpers/skill-dest';
 import {
   describeUnsafeCapabilityId,
   isSafeCapabilityId,
@@ -331,7 +331,7 @@ export interface ResolvePluginsResult {
   failures: string[];
   /** Plugin skills that could not be copied, one message per cause and agent;
    * `count` is the number of skill installs that failed (not in `warnings`). */
-  skillFailures: { messages: string[]; count: number };
+  skillFailures: { messages: string[]; count: number; /** The messages caused by a blocked skills folder. */ setup?: string[] };
 }
 
 /**
@@ -377,6 +377,8 @@ export async function resolvePlugins(
      * materialize project-local skill trees.
      */
     materializeProjectSkills?: boolean;
+    /** Providers whose skills folder can't be written (already reported): their plugin skills are counted as not installed. */
+    blockedSkillProviders?: Set<string>;
   } = {}
 ): Promise<ResolvePluginsResult> {
   const noCache = !!options.noCache;
@@ -412,6 +414,8 @@ export async function resolvePlugins(
   /** Skill copy failures grouped by agent and cause, so one cause is one line, not one per skill. */
   const skillCopyFailures = new Map<string, { client: string; message: string; ids: string[] }>();
   const failures: string[] = [];
+  /** Plugin skills skipped for an agent whose skills folder is blocked. */
+  const blockedSkips = new Map<string, string[]>();
 
   const registeredServerIds = new Set(mergedServers.map(s => s.id));
   const registeredSubagentIds = new Set(mergedSubagents.map((a) => a.id));
@@ -448,9 +452,15 @@ export async function resolvePlugins(
       return;
     }
 
+    // Real folders this skill was written to: agents can share one through a link.
+    const seen = new Set<string>();
     for (const client of providers) {
       const providerEntry = getProvider(client);
       if (!providerEntry) continue;
+      if (options.blockedSkillProviders?.has(client)) {
+        blockedSkips.set(client, [...(blockedSkips.get(client) ?? []), entryId]);
+        continue;
+      }
       const skillsBaseDir = join(projectPath, providerEntry.skillsDir);
       let destSkillDir: string;
       try {
@@ -462,16 +472,24 @@ export async function resolvePlugins(
         continue;
       }
       try {
-        assertCapaOwnedInstallPath(projectPath, destSkillDir);
-        if (existsSync(destSkillDir)) {
-          if (!trackManaged) {
-            warnings.push(
-              `Skill "${entryId}" for ${client}: directory already exists at ${destSkillDir}; ` +
-                `passthrough will not overwrite it. Delete it manually and retry.`,
-            );
-            continue;
-          }
-          rmSync(destSkillDir, { recursive: true, force: true });
+        // Never deletes a folder capa doesn't manage (a hand-written skill with the same id).
+        const plan = prepareSkillDir({
+          projectPath,
+          dir: destSkillDir,
+          sourceDir: srcSkillDir,
+          managed: trackManaged ? db.getManagedFiles(projectId) : null,
+          seen,
+        });
+        if (plan.action === 'exists') {
+          warnings.push(
+            `Skill "${entryId}" for ${client}: directory already exists at ${destSkillDir}; ` +
+              `passthrough will not overwrite it. Delete it manually and retry.`,
+          );
+          continue;
+        }
+        if (plan.action === 'skip') {
+          if (trackManaged && plan.reason === 'shared') recordManagedDir(db, projectId, projectPath, destSkillDir);
+          continue;
         }
         mkdirSync(resolve(destSkillDir, '..'), { recursive: true });
         if (hasSecurity) {
@@ -492,7 +510,7 @@ export async function resolvePlugins(
         }
         if (renamed) setSkillMdName(join(destSkillDir, 'SKILL.md'), entryId);
         if (trackManaged) {
-          db.addManagedFile(projectId, destSkillDir);
+          recordManagedDir(db, projectId, projectPath, destSkillDir);
         }
       } catch (err: any) {
         if (err instanceof BlockedPhraseError) {
@@ -1211,12 +1229,24 @@ export async function resolvePlugins(
     }
   }
 
+  const setup: string[] = [];
+  for (const [client, ids] of blockedSkips) {
+    const line = `${ids.length} plugin skill(s) not installed for ${client} because of the problem above: ${ids.join(", ")}`;
+    skillFailures.count += ids.length;
+    skillFailures.messages.push(line);
+    setup.push(line);
+  }
+
   // Warnings carry plugin-supplied names and keys: strip terminal controls.
   return {
     mergedCapabilities,
     tempDirsToCleanup: tempDirs,
     warnings: warnings.map(stripControlChars),
     failures: failures.map(stripControlChars),
-    skillFailures: { messages: skillFailures.messages.map(stripControlChars), count: skillFailures.count },
+    skillFailures: {
+      messages: skillFailures.messages.map(stripControlChars),
+      count: skillFailures.count,
+      setup: setup.map(stripControlChars),
+    },
   };
 }

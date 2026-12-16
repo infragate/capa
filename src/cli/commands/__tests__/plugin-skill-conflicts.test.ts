@@ -56,7 +56,7 @@ describe('plugin skills with the same name (#330)', () => {
     } catch {}
   });
 
-  async function run(caps: Partial<Capabilities>) {
+  async function run(caps: Partial<Capabilities>, extra: { blockedSkillProviders?: Set<string> } = {}) {
     return resolvePlugins(
       { providers: ['claude-code'], skills: [], servers: [], tools: [], ...caps } as Capabilities,
       projectPath,
@@ -70,7 +70,7 @@ describe('plugin skills with the same name (#330)', () => {
       }),
       join(projectPath, 'capabilities.yaml'),
       new LockfileBuilder(null),
-      { materializeProjectSkills: true, pluginsBaseDir: pluginsBase, trackManaged: true },
+      { materializeProjectSkills: true, pluginsBaseDir: pluginsBase, trackManaged: true, ...extra },
     );
   }
 
@@ -104,19 +104,43 @@ describe('plugin skills with the same name (#330)', () => {
   });
 
   it('reports skills blocked by one cause as one counted failure, not a warning per skill', async () => {
+    const outside = join(dir, 'outside');
+    mkdirSync(outside);
+    mkdirSync(join(projectPath, '.claude'));
+    symlinkSync(outside, join(projectPath, '.claude', 'skills'), 'junction');
+    const result = await run({ plugins: bothPlugins });
+
+    expect(result.warnings.some((w) => w.includes('outside this project'))).toBe(false);
+    expect(result.failures).toEqual([]);
+    expect(result.skillFailures.count).toBe(2);
+    expect(result.skillFailures.messages).toHaveLength(2);
+    expect(result.skillFailures.messages[0]).toContain('outside this project');
+    expect(result.skillFailures.messages[1]).toBe(
+      '2 plugin skill(s) not installed for claude-code because of the problem above: handoff, paad-handoff',
+    );
+  });
+
+  it('installs plugin skills through a folder link that stays in the project', async () => {
     mkdirSync(join(projectPath, 'skills'));
     mkdirSync(join(projectPath, '.claude'));
     symlinkSync(join(projectPath, 'skills'), join(projectPath, '.claude', 'skills'), 'junction');
     const result = await run({ plugins: bothPlugins });
+    expect(result.skillFailures.count).toBe(0);
+    expect(readFileSync(join(projectPath, 'skills', 'handoff', 'SKILL.md'), 'utf8')).toContain('from matt');
+  });
 
-    expect(result.warnings.some((w) => w.includes('symlink'))).toBe(false);
-    expect(result.failures).toEqual([]);
-    expect(result.skillFailures.count).toBe(2);
-    expect(result.skillFailures.messages).toHaveLength(2);
-    expect(result.skillFailures.messages[0]).toContain('Refusing to install through symlink');
-    expect(result.skillFailures.messages[1]).toBe(
-      '2 plugin skill(s) not installed for claude-code because of the problem above: handoff, paad-handoff',
-    );
+  it('skips an agent whose skills folder is already reported as blocked, as setup lines', async () => {
+    const result = await run({ plugins: bothPlugins }, { blockedSkillProviders: new Set(['claude-code']) });
+    const line = '2 plugin skill(s) not installed for claude-code because of the problem above: handoff, paad-handoff';
+    expect(result.skillFailures).toEqual({ messages: [line], count: 2, setup: [line] });
+  });
+
+  it('never deletes a skill folder capa does not manage', async () => {
+    mkdirSync(join(projectPath, '.claude', 'skills', 'handoff'), { recursive: true });
+    writeFileSync(join(projectPath, '.claude', 'skills', 'handoff', 'SKILL.md'), '# mine\n');
+    const result = await run({ plugins: bothPlugins });
+    expect(skillMd('handoff')).toBe('# mine\n');
+    expect(result.skillFailures.messages.join('\n')).toContain('not managed by capa');
   });
 
   it('keeps a renamed skill in the plugin agent that uses it', async () => {

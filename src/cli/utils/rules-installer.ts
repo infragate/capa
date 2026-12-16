@@ -203,6 +203,11 @@ export function isProviderRulesManagedPath(
 
 export interface InstallRulesOptions {
   /**
+   * Return locations that couldn't be written in `failures` (the rest are
+   * still written). Off: throw them, after writing the rest.
+   */
+  collectFailures?: boolean;
+  /**
    * Invoked once per rule file actually written to disk by a directory-based
    * provider (e.g. `.cursor/rules/git.mdc`). Use this to register the file in
    * the managed-files DB so `capa clean` and `capa install` can prune it
@@ -233,6 +238,8 @@ export interface InstallRulesResult {
   diagnostics: RuleDiagnostic[];
   /** Non-fatal write problems (e.g. a nested target directory is missing). */
   warnings: string[];
+  /** Locations that couldn't be written (e.g. a rules folder that links outside the project). */
+  failures: string[];
   /** Project-relative POSIX paths of instruction files that received rule blocks. */
   writtenInstructionFiles: string[];
   /** Rules not installed because of error-level placement conflicts (unique ids). */
@@ -273,6 +280,7 @@ export function installRules(
   options: InstallRulesOptions = {}
 ): InstallRulesResult {
   const warnings: string[] = [];
+  const failures: string[] = [];
   const plan = planRulePlacement({
     rules,
     readerProviders: options.readerProviders ?? providers,
@@ -301,9 +309,15 @@ export function installRules(
 
     if (applicableRules.length === 0) continue;
 
+    // One blocked rules folder fails this agent only, not every agent's rules.
     const rulesDir = join(projectPath, provider.rules.dir);
-    assertCapaOwnedInstallPath(projectPath, rulesDir);
-    mkdirSync(rulesDir, { recursive: true });
+    try {
+      assertCapaOwnedInstallPath(projectPath, rulesDir);
+      mkdirSync(rulesDir, { recursive: true });
+    } catch (err: unknown) {
+      failures.push(err instanceof Error ? err.message : String(err));
+      continue;
+    }
 
     for (const rule of applicableRules) {
       if (!isSafeCapabilityId(rule.id)) {
@@ -341,12 +355,16 @@ export function installRules(
       fileContent += body;
       if (!fileContent.endsWith('\n')) fileContent += '\n';
 
-      const filePath = assertSafeRepoPath(
-        rulesDir,
-        `${rule.id}${provider.rules.extension}`,
-      );
-      assertCapaOwnedInstallPath(projectPath, filePath);
-      writeFileSync(filePath, fileContent, 'utf-8');
+      let filePath: string;
+      try {
+        filePath = assertSafeRepoPath(rulesDir, `${rule.id}${provider.rules.extension}`);
+        assertCapaOwnedInstallPath(projectPath, filePath);
+        writeFileSync(filePath, fileContent, 'utf-8');
+      } catch (err: unknown) {
+        // One file that can't be written doesn't stop the agent's other rules.
+        failures.push(err instanceof Error ? err.message : String(err));
+        continue;
+      }
       installedRuleIds.add(rule.id);
       if (!options.quiet) {
         taskLog(`  ✓ ${provider.rules.dir}/${rule.id}${provider.rules.extension} written (${provider.displayName})`);
@@ -381,12 +399,17 @@ export function installRules(
       }
     }
 
-    let mdContent = readMd(projectPath, relPath);
-    for (const block of blocks) {
-      const body = renderPlannedRuleBody(block, resolvedContent.get(block.ruleId)!);
-      mdContent = upsertBlock(mdContent, ruleMarkerId(block.ruleId), body);
+    try {
+      let mdContent = readMd(projectPath, relPath);
+      for (const block of blocks) {
+        const body = renderPlannedRuleBody(block, resolvedContent.get(block.ruleId)!);
+        mdContent = upsertBlock(mdContent, ruleMarkerId(block.ruleId), body);
+      }
+      writeMd(projectPath, relPath, mdContent);
+    } catch (err: unknown) {
+      failures.push(err instanceof Error ? err.message : String(err));
+      continue;
     }
-    writeMd(projectPath, relPath, mdContent);
     writtenInstructionFiles.push(relPath);
     for (const block of blocks) {
       installedRuleIds.add(block.ruleId);
@@ -414,9 +437,11 @@ export function installRules(
     warnings,
   );
 
+  if (failures.length > 0 && !options.collectFailures) throw new Error(failures.join('\n'));
   return {
     diagnostics: plan.diagnostics,
     warnings,
+    failures,
     writtenInstructionFiles,
     skippedRuleIds: [...skipped],
     installedRuleIds: [...installedRuleIds],

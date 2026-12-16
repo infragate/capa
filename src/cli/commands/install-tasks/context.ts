@@ -67,6 +67,16 @@ export interface InstallCtx {
   skipped: number;
   warnings: string[];
   errors: string[];
+  /**
+   * Provider install paths (project-relative, `/`-separated) capa can't write,
+   * with why. Reported once by the validate task; writers skip them.
+   */
+  blockedInstallRoots?: Map<string, string>;
+  /**
+   * Failures caused by the project's layout (a blocked install folder), not
+   * by this run: running again won't fix them. Also in `failures`.
+   */
+  setupFailures?: string[];
   /** Message of every recorded failure, in either error mode (for `capa status`). */
   failures: string[];
   /** warn (default): continue on operational errors; stop: exit non-zero. */

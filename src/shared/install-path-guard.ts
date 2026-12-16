@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, realpathSync } from "fs";
+import { existsSync, lstatSync, readlinkSync, realpathSync, statSync } from "fs";
 import {
 	isAbsolute,
 	join,
@@ -119,100 +119,145 @@ function formatRel(
 	return rel.split(ops.sep).join("/") || ".";
 }
 
-/** Relative path from the real project root — stable across /var vs /private/var. */
-function relativeFromProjectReal(projectRoot: string, absPath: string): string {
-	const rootReal = realpathSync(resolve(projectRoot));
-	const pathReal = realpathSync(absPath);
-	const rel = relative(rootReal, pathReal);
-	if (isAbsolute(rel) || isParentRel(rel, sep) || rel === "") {
-		throw new Error(
-			`Refusing to install outside the project root: ${formatRel(projectRoot, absPath)}`,
-		);
+/** Real path of `p`, or null when it can't be resolved (missing, dangling, race). */
+function realOrNull(p: string): string | null {
+	try {
+		return realpathSync(p);
+	} catch {
+		return null;
 	}
-	return rel.split(sep).join("/");
+}
+
+/** True when `child` is `parent` or under it; case-insensitive on Windows. */
+export function realInside(child: string, parent: string): boolean {
+	const ops = pathOps();
+	const a = process.platform === "win32" ? child.toLowerCase() : child;
+	const b = process.platform === "win32" ? parent.toLowerCase() : parent;
+	const rel = ops.relative(b, a);
+	return rel === "" || (!ops.isAbsolute(rel) && !isParentRel(rel, ops.sep));
+}
+
+/** Same real location, case-insensitive on Windows. */
+export function sameRealPath(a: string, b: string): boolean {
+	return realInside(a, b) && realInside(b, a);
 }
 
 /**
- * Ensure `destPath` sits under `projectRoot` and no existing path component
- * on the way is a symlink. Symlinks can redirect capa writes outside the
- * logical provider tree (e.g. `.cursor/skills` → `../skills`).
+ * Where a write to `destPath` really lands. Folder links (symlinks and
+ * Windows junctions) on the way are followed when they stay inside the
+ * project, so agents can share one folder (e.g. `.claude/skills` -> `skills`).
+ * Refused: a path outside the project, a link that leaves it or points
+ * nowhere, a link to the project root or into `.git`, and a link to a file
+ * (capa would rewrite whatever file it points to).
+ *
+ * The message names only the link and its target, so every writer that hits
+ * the same link reports the same text (callers dedupe on it).
  */
+export function resolveInstallDest(projectRoot: string, destPath: string): string {
+	const root = resolve(projectRoot);
+	const dest = resolve(destPath);
+	const rel = assertInsideProjectRoot(root, dest);
+	const rootReal = realOrNull(root) ?? root;
+
+	const parts = rel.split("/").filter(Boolean);
+	let current = root;
+	let real = rootReal;
+	for (let i = 0; i < parts.length; i++) {
+		current = join(current, parts[i]);
+		let st;
+		try {
+			st = lstatSync(current);
+		} catch {
+			// Not there yet: the rest is created under the last real folder.
+			return join(real, ...parts.slice(i));
+		}
+		if (!st.isSymbolicLink()) {
+			real = join(real, parts[i]);
+			continue;
+		}
+		const link = formatRel(root, current);
+		const target = realOrNull(current);
+		if (target === null) {
+			let raw = "";
+			try {
+				raw = ` (${readlinkSync(current)})`;
+			} catch {}
+			throw refusal(link, `it is a link that points nowhere${raw}`);
+		}
+		if (!realInside(target, rootReal)) {
+			throw refusal(link, `it is a link to a folder outside this project (${target})`);
+		}
+		const targetRel = relative(rootReal, target).split(sep).join("/");
+		if (targetRel === "") throw refusal(link, "it is a link to the project root");
+		if (targetRel.split("/").some((seg) => seg.toLowerCase() === ".git")) {
+			throw refusal(link, `it is a link into .git (${targetRel})`);
+		}
+		let isDir = false;
+		try {
+			isDir = statSync(current).isDirectory();
+		} catch {}
+		if (!isDir) {
+			throw Object.assign(
+				new Error(
+					`capa can't write "${link}": it is a link to another file (${targetRel}), and capa won't rewrite the file it points to. ` +
+						`Replace the link with a real file, or remove from providers every agent that writes "${link}".`,
+				),
+				{ code: FILE_LINK },
+			);
+		}
+		real = target;
+	}
+	return real;
+}
+
+const FILE_LINK = "CAPA_FILE_LINK";
+
+function refusal(link: string, why: string): Error {
+	return new Error(
+		`capa can't install into "${link}": ${why}. ` +
+			`Point the link at a folder inside this project, or replace it with a real folder.`,
+	);
+}
+
 /** Non-throwing counterpart to {@link assertCapaOwnedInstallPath}. */
 export function isCapaOwnedInstallPath(
 	projectRoot: string,
 	destPath: string,
 ): boolean {
 	try {
-		assertCapaOwnedInstallPath(projectRoot, destPath);
+		resolveInstallDest(projectRoot, destPath);
 		return true;
 	} catch {
 		return false;
 	}
 }
 
+/** Throw when a write to `destPath` is refused; see {@link resolveInstallDest}. */
 export function assertCapaOwnedInstallPath(
 	projectRoot: string,
 	destPath: string,
 ): void {
-	const root = resolve(projectRoot);
-	const dest = resolve(destPath);
-	const rel = assertInsideProjectRoot(root, dest);
-
-	const parts = rel.split("/").filter(Boolean);
-	let current = root;
-	for (const part of parts) {
-		current = join(current, part);
-		if (!existsSync(current)) break;
-
-		let st;
-		try {
-			st = lstatSync(current);
-		} catch {
-			break;
-		}
-
-		if (st.isSymbolicLink()) {
-			let targetHint = "";
-			try {
-				targetHint = ` (resolves to ${relativeFromProjectReal(root, current)})`;
-			} catch {
-				// dangling link
-			}
-			const link = formatRel(root, current);
-			throw new Error(
-				`Refusing to install through symlink at "${link}"${targetHint}. ` +
-					`capa only writes to folders it owns, so it won't put files where the link points. ` +
-					`To fix: delete the "${link}" symlink (not what it points to), then run capa install or press Retry; ` +
-					`capa then creates a real "${link}" and installs your capabilities there ` +
-					`(anything only in the linked folder, and not in the capabilities file, won't be copied). ` +
-					`To keep the symlink instead, remove from providers every agent that installs into "${link}".`,
-			);
-		}
-
-		try {
-			const relViaLogical = formatRel(root, current);
-			const relViaReal = relativeFromProjectReal(root, current);
-			if (relViaLogical !== relViaReal) {
-				throw new Error(
-					`Refusing to install: "${relViaLogical}" resolves through a symlink to "${relViaReal}". ` +
-						`capa can only write to paths it owns directly.`,
-				);
-			}
-		} catch (err: unknown) {
-			if (err instanceof Error && err.message.startsWith("Refusing to install")) {
-				throw err;
-			}
-			// realpath failure on race — parent symlink check above is enough.
-		}
-	}
+	resolveInstallDest(projectRoot, destPath);
 }
 
-/** Validate every provider install root before a full install run. */
-export function validateProviderInstallRoots(
+/**
+ * Every provider install root that can't be written, with why. An install
+ * skips these roots and reports each one once, instead of failing per file.
+ */
+export function blockedInstallRoots(
 	projectRoot: string,
 	providerIds: Iterable<string>,
-): void {
+): { rel: string; message: string }[] {
+	const blocked: { rel: string; message: string }[] = [];
 	for (const rel of collectProviderInstallRelativePaths(providerIds)) {
-		assertCapaOwnedInstallPath(projectRoot, join(projectRoot, rel));
+		try {
+			resolveInstallDest(projectRoot, join(projectRoot, rel));
+		} catch (err) {
+			// A linked file (e.g. CLAUDE.md -> AGENTS.md) only matters when capa
+			// has something to write there; that writer reports it.
+			if ((err as { code?: string }).code === FILE_LINK) continue;
+			blocked.push({ rel, message: err instanceof Error ? err.message : String(err) });
+		}
 	}
+	return blocked;
 }

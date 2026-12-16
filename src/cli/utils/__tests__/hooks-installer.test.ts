@@ -982,7 +982,7 @@ describe('hooks-installer — pruneOrphanHooks / cleanHooks', () => {
       seedOldRow(sharedPath());
 
       const result = await install();
-      expect(result.warnings.some((w) => /symlink/.test(w))).toBe(true);
+      expect(result.warnings.some((w) => /outside this project/.test(w))).toBe(true);
       expect(readFileSync(outside, 'utf-8')).toBe(content);
       expect(db.getManagedHooks(projectId)[0].configPath).toBe(sharedPath());
     });

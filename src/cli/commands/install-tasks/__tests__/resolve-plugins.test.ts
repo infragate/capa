@@ -86,4 +86,18 @@ describe('reportPluginResults', () => {
     expect(reportPluginResults(c, { warnings: [], failures: [], skillFailures })).toBe(true);
     expect(c.failed).toBe(1);
   });
+
+  it('marks blocked-folder lines as setup problems and says an already reported cause once', () => {
+    const c = ctx(1, 1);
+    const root = 'capa cannot install into .claude/skills: it links outside this project.';
+    c.failures.push(root);
+    c.failed = 1;
+    const line = '2 plugin skill(s) not installed for claude-code because of the problem above: a, b';
+    const skillFailures = { messages: [root, line], count: 2, setup: [line] };
+    expect(reportPluginResults(c, { warnings: [], failures: [], skillFailures })).toBe(true);
+    expect(c.failures).toEqual([root, line]);
+    expect(c.setupFailures).toEqual([line]);
+    // The earlier root failure, plus each blocked skill.
+    expect(c.failed).toBe(3);
+  });
 });

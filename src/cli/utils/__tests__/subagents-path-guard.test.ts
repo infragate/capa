@@ -51,7 +51,7 @@ describe('subagents install path guard', () => {
         capabilities,
         ['claude-code'],
       ),
-    ).toThrow(/symlink/i);
+    ).toThrow(/link to another file/);
     expect(readFileSync(join(projectPath, 'src', 'secret.txt'), 'utf8')).toBe(
       'keep',
     );
@@ -65,7 +65,7 @@ describe('subagents install path guard', () => {
 
     expect(() =>
       removeSubAgentInstructions(projectPath, 'helper', ['claude-code']),
-    ).toThrow(/symlink/i);
+    ).toThrow(/link to another file/);
     expect(existsSync(join(projectPath, 'src', 'secret.txt'))).toBe(true);
   });
 });

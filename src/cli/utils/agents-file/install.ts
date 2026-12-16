@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, realpathSync } from 'fs';
-import { dirname, posix, resolve, win32 } from 'path';
+import { dirname, posix, relative, resolve, sep, win32 } from 'path';
 import { canonicalizePath, isPathInside } from '../../../shared/paths';
 import type { AgentFileConfig, SecurityOptions } from '../../../types/capabilities';
 import {
@@ -30,7 +30,7 @@ import {
   resolveRepoSnippet,
   type RepoFetchContext,
 } from './remote';
-import { assertAgentSourceNotInstructionsTarget } from './source-guard';
+import { instructionTargetsResolvingTo } from './source-guard';
 
 /** Resolve authored paths without treating the config directory as the project root. */
 function resolveInstructionSource(projectPath: string, configPath: string, sourceRoot: string, storedPath: string): string {
@@ -215,6 +215,14 @@ export async function installAgentsFile(
   }
 
   const snippetBodies = new Map<string, string>();
+  /** Target file -> the local source it is a link to (agents.base or a snippet). */
+  const targetIsSource = new Map<string, string>();
+  const noteSourceTargets = (sourcePath: string, label: string) => {
+    const rel = relative(projectPath, sourcePath).split(sep).join('/') || sourcePath;
+    for (const t of instructionTargetsResolvingTo(projectPath, sourcePath, targetFiles)) {
+      targetIsSource.set(t, `${label} (${rel})`);
+    }
+  };
 
   if (config.base) {
     let baseContent: string;
@@ -237,12 +245,7 @@ export async function installAgentsFile(
           `agents.base local file not found: ${resolvedPath} (resolved from path "${config.base.path}")`
         );
       }
-      assertAgentSourceNotInstructionsTarget(
-        projectPath,
-        resolvedPath,
-        targetFiles,
-        'agents.base',
-      );
+      noteSourceTargets(resolvedPath, 'agents.base');
       taskLog(`  Using base agents file from ${resolvedPath}`);
       baseContent = readFileSync(resolvedPath, 'utf8');
     } else if (baseType === 'github' || baseType === 'gitlab') {
@@ -355,12 +358,7 @@ export async function installAgentsFile(
             `(resolved from path "${snippet.path}")`,
         );
       }
-      assertAgentSourceNotInstructionsTarget(
-        projectPath,
-        resolvedPath,
-        targetFiles,
-        `agents snippet "${snippet.id}"`,
-      );
+      noteSourceTargets(resolvedPath, `agents snippet "${snippet.id}"`);
       taskLog(`  Reading local snippet "${resolvedId}" from ${resolvedPath}`);
       body = readFileSync(resolvedPath, 'utf8');
     } else if (snippet.type === 'github' || snippet.type === 'gitlab') {
@@ -384,16 +382,33 @@ export async function installAgentsFile(
   const forceMaterialize = ctx.forceMaterialize === true;
   const isolatedNames = new Set(allIsolatedInstructionFilenames());
   let updatedAny = false;
+  const linkedProblems: string[] = [];
   for (const filename of targetFiles) {
-    if (
-      applyConfigToFile(
-        projectPath,
-        filename,
-        hasBase,
-        snippetBodies,
-        forceMaterialize,
-      )
-    ) {
+    const source = targetIsSource.get(filename);
+    if (source) {
+      // The file is a link to one of its own sources. With nothing else to
+      // add it is already in place; otherwise capa would rewrite the source.
+      if (snippetBodies.size <= 1) {
+        taskLog(`  · ${filename} is a link to ${source}, so it is already in place`);
+      } else {
+        const extra = snippetBodies.size - 1;
+        linkedProblems.push(
+          `${filename} is a link to ${source}, so capa left it alone. ` +
+            `It can't add ${extra} more instruction block(s) to it without rewriting your source file. ` +
+            `Point the source at a different file, or make ${filename} a real file.`,
+        );
+      }
+      continue;
+    }
+    let applied: boolean;
+    try {
+      applied = applyConfigToFile(projectPath, filename, hasBase, snippetBodies, forceMaterialize);
+    } catch (err: unknown) {
+      // One file that can't be written (e.g. a link to another file) doesn't stop the others.
+      linkedProblems.push(err instanceof Error ? err.message : String(err));
+      continue;
+    }
+    if (applied) {
       updatedAny = true;
       taskLog(`  ✓ ${filename} updated`);
     } else if (isolatedNames.has(filename)) {
@@ -410,6 +425,7 @@ export async function installAgentsFile(
       taskLog(`  ⚠ ${legacyFilename} still has your own content. ${legacyFilenameHint}`);
     }
   }
+  if (linkedProblems.length > 0) throw new Error(linkedProblems.join('\n'));
   if (!updatedAny && !ctx.quiet) {
     taskLog(
       '  · Skipped agent instruction files (existing user-owned content, no capa markers)',
