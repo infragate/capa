@@ -50,7 +50,10 @@ export interface SurfaceSecretCommand {
   kind: 'env' | 'headers';
   key: string;
   command: string;
-  /** Where a remote server sends the command's output: a new url needs approval again. */
+  /**
+   * Where the output goes: set for headers of a remote (url, no cmd) server,
+   * which sends them over HTTP. A new url needs approval again.
+   */
   url?: string;
 }
 
@@ -91,12 +94,24 @@ function collectFromCommandEntries(
   }
 }
 
+/** A url to show: no credentials, query or fragment (the full url still keys approval). */
+function displayUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return '(invalid url)';
+  }
+}
+
 export function collectExecutableSurface(capabilities: Capabilities): ExecutableSurface {
   const servers: SurfaceServer[] = [];
   const secretCommands: SurfaceSecretCommand[] = [];
   for (const server of capabilities.servers ?? []) {
-    collectFromCommandEntries(server.id, 'env', server.def?.env, secretCommands, server.def?.url);
-    collectFromCommandEntries(server.id, 'headers', server.def?.headers, secretCommands, server.def?.url);
+    collectFromCommandEntries(server.id, 'env', server.def?.env, secretCommands);
+    // Only headers of a remote server are sent anywhere (cmd wins over url).
+    const sentTo = server.def?.cmd ? undefined : server.def?.url;
+    collectFromCommandEntries(server.id, 'headers', server.def?.headers, secretCommands, sentTo);
 
     const cmd = server.def?.cmd;
     if (!cmd) continue;
@@ -197,7 +212,7 @@ export function formatExecutableSurface(surface: ExecutableSurface): string {
   if (surface.secretCommands.length > 0) {
     lines.push('MCP secret commands (fromCommand):');
     for (const entry of surface.secretCommands) {
-      lines.push(`  - ${entry.serverId} ${entry.kind}.${entry.key}: ${entry.command}${entry.url ? ` (sent to ${entry.url})` : ''}`);
+      lines.push(`  - ${entry.serverId} ${entry.kind}.${entry.key}: ${entry.command}${entry.url ? ` (sent to ${displayUrl(entry.url)})` : ''}`);
     }
   }
   if (surface.hooks.length > 0) {

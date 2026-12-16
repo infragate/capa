@@ -94,7 +94,7 @@ describe('executable-surface', () => {
 
     expect(surface.servers).toEqual([]);
     expect(surface.secretCommands).toEqual([
-      { serverId: 'remote', kind: 'env', key: 'TOKEN', command: 'op read token', url: 'https://example.com/mcp' },
+      { serverId: 'remote', kind: 'env', key: 'TOKEN', command: 'op read token' },
       {
         serverId: 'remote',
         kind: 'headers',
@@ -104,6 +104,37 @@ describe('executable-surface', () => {
       },
     ]);
     expect(formatExecutableSurface(surface)).toContain('op read token');
+  });
+
+  it('shows where a header secret goes without credentials, and never for env or cmd servers', () => {
+    const surface = collectExecutableSurface(
+      caps({
+        servers: [
+          {
+            id: 'remote',
+            type: 'mcp',
+            def: {
+              url: 'https://user:pw@example.com/mcp?key=s3cret',
+              headers: { Authorization: { fromCommand: 'gh auth token' } },
+            },
+          },
+          {
+            id: 'local',
+            type: 'mcp',
+            def: {
+              cmd: 'node',
+              url: 'https://ignored.example.com/mcp',
+              headers: { Authorization: { fromCommand: 'gh auth token' } },
+            },
+          },
+        ],
+      }),
+    );
+    const text = formatExecutableSurface(surface);
+    expect(text).toContain('remote headers.Authorization: gh auth token (sent to https://example.com/mcp)');
+    expect(text).not.toContain('pw@');
+    expect(text).not.toContain('s3cret');
+    expect(text).not.toContain('ignored.example.com');
   });
 
   it('changes fingerprint when a server command changes', () => {
