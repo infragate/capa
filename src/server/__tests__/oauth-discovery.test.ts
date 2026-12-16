@@ -517,4 +517,30 @@ describe("detectOAuth2Requirement", () => {
 			expect(result.reason).toContain("not allowed");
 		}
 	});
+
+	it("keeps the strict check for a public server on plain http", async () => {
+		const hits: string[] = [];
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = String(input);
+			hits.push(url);
+			if (url === "http://8.8.8.8/mcp") {
+				return new Response("", {
+					status: 401,
+					headers: { "WWW-Authenticate": 'Bearer resource_metadata="http://127.0.0.1:8080/prm"' },
+				});
+			}
+			if (url === "http://8.8.8.8/.well-known/oauth-authorization-server") {
+				return Response.json({
+					authorization_endpoint: "http://8.8.8.8/authorize",
+					token_endpoint: "http://127.0.0.1:8080/token",
+				});
+			}
+			return new Response("", { status: 404 });
+		}) as typeof fetch;
+
+		const result = await detectOAuth2Requirement("http://8.8.8.8/mcp");
+
+		expect(hits.some((u) => u.includes("127.0.0.1"))).toBe(false);
+		expect(result.status).toBe(OAuth2DetectionStatus.INCONCLUSIVE);
+	});
 });

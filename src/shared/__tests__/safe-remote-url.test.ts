@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import {
   fetchCheckingRedirects,
+  isPrivateHost,
+  readTextCapped,
   sameOriginOrPublicHttps,
   assertPublicHttpsUrl,
   isBlockedHostnameOrIp,
@@ -92,6 +94,28 @@ describe('safe-remote-url', () => {
       const check = sameOriginOrPublicHttps('http://10.0.0.5/token');
       await expect(check('http://10.0.0.5/other')).resolves.toBeUndefined();
       await expect(check('http://10.0.0.6/token')).rejects.toThrow();
+    });
+  });
+
+  describe('isPrivateHost', () => {
+    it('is true only for private literals, private-use names and loopback', async () => {
+      expect(await isPrivateHost('127.0.0.1')).toBe(true);
+      expect(await isPrivateHost('10.1.2.3')).toBe(true);
+      expect(await isPrivateHost('mcp.corp.internal')).toBe(true);
+      expect(await isPrivateHost('auth.example.test')).toBe(true);
+      expect(await isPrivateHost('8.8.8.8')).toBe(false);
+    });
+  });
+
+  describe('readTextCapped', () => {
+    it('rejects an oversized Content-Length without reading', async () => {
+      const res = new Response('x', { headers: { 'content-length': '999999' } });
+      await expect(readTextCapped(res, 10)).rejects.toThrow(/too large/);
+    });
+
+    it('stops reading a body that passes the cap', async () => {
+      await expect(readTextCapped(new Response('é'.repeat(6)), 10)).rejects.toThrow(/too large/);
+      expect(await readTextCapped(new Response('é'.repeat(5)), 10)).toBe('ééééé');
     });
   });
 });

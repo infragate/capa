@@ -7,6 +7,7 @@ import type { Plugin } from '../types/plugin';
 import { getCapaDir } from './config';
 import { stripHttpUrlUserinfo } from './git-url';
 import { secretValueMapForFingerprint } from './secret-value';
+import { trustStdioServers } from './stdio-allowlist';
 
 export interface SurfaceServer {
   id: string;
@@ -252,4 +253,17 @@ export function writeConfirmedFingerprint(projectId: string, fingerprint: string
   } catch {
     // best-effort on platforms that don't support chmod
   }
+}
+
+/**
+ * Record launch approval for `capabilities`' servers only when the user has
+ * already confirmed exactly this executable surface (`capa install`). Paths
+ * that can't ask (`capa sh`, `capa init` on an existing file) use this, so a
+ * changed file stays unapproved until `capa install` shows it to the user.
+ */
+export function trustServersIfConfirmed(projectId: string, capabilities: Capabilities): boolean {
+  const fingerprint = fingerprintExecutableSurface(collectExecutableSurface(capabilities));
+  if (readConfirmedFingerprint(projectId) !== fingerprint) return false;
+  trustStdioServers(projectId, capabilities.servers ?? []);
+  return true;
 }

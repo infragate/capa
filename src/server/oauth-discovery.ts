@@ -3,6 +3,7 @@ import {
 	RemoteUrlPolicyError,
 	assertPublicHttpsUrl,
 	fetchCheckingRedirects,
+	isPrivateHost,
 	sameOriginOrPublicHttps,
 } from "../shared/safe-remote-url";
 import { shouldSkipTlsVerify } from "../shared/tls-skip-verify";
@@ -24,16 +25,14 @@ type UrlCheck = (url: string) => Promise<unknown>;
 /**
  * Check for URLs an MCP server hands us during discovery (metadata, token and
  * registration endpoints). They must be public https, so a hostile server
- * can't point capa at loopback, the LAN or cloud metadata. A server that is
- * itself private (localhost, intranet) already lives on that network, so its
- * discovery may stay there.
+ * can't point capa at loopback, the LAN or cloud metadata. Only a server that
+ * is itself private (localhost, intranet) may keep its discovery there; a
+ * public host over plain http, or one DNS can't resolve, gets the strict check.
  */
 export async function discoveryUrlCheck(serverUrl: string): Promise<UrlCheck> {
-	const serverIsPublic = await assertPublicHttpsUrl(serverUrl).then(
-		() => true,
-		() => false,
-	);
-	if (serverIsPublic) return assertPublicHttpsUrl;
+	if (!(await isPrivateHost(new URL(serverUrl).hostname))) {
+		return assertPublicHttpsUrl;
+	}
 	return async (url) => {
 		if (!/^https?:$/.test(new URL(url).protocol)) {
 			throw new RemoteUrlPolicyError(`Only http(s) URLs are allowed: ${url}`);
