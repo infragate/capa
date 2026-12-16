@@ -227,7 +227,8 @@ export function formatExecutableSurface(surface: ExecutableSurface): string {
   return lines.join('\n');
 }
 
-function confirmFile(projectId: string): string {
+/** Where the confirmed executable-surface fingerprint for a project lives. */
+export function confirmFile(projectId: string): string {
   return join(getCapaDir(), 'install-confirm', `${projectId}.json`);
 }
 
