@@ -247,7 +247,8 @@ capa start|stop|restart|status
 capa clean                             # remove managed artifacts
 capa auth github|gitlab
 capa cache | capa cache clean
-capa upgrade [--yes]                   # pin GitHub release + verify installer checksum
+capa upgrade [id…] [-e .env] [-p <provider>] [--yes]   # move lock pins to the newest allowed versions
+capa update [--yes]                    # update capa: pin GitHub release + verify installer checksum
 ```
 
 ## Documentation

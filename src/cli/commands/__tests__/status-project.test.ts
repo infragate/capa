@@ -118,7 +118,7 @@ describe('capa status: project report (#332)', () => {
     expect(report.problems).toEqual([]);
   });
 
-  it('reports out of date after an edit, a lockfile change or a capa upgrade', async () => {
+  it('reports out of date after an edit, a lockfile change or a capa update', async () => {
     writeFileSync(join(projectPath, 'capabilities.yaml'), CAPS);
     (await install()).db.close();
 

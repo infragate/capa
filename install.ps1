@@ -365,7 +365,7 @@ function Install-Capa {
                 if ((-not (Test-Path $destPath)) -and (Test-Path $backupPath)) {
                     Move-Item -Path $backupPath -Destination $destPath -Force -ErrorAction SilentlyContinue
                 }
-                Write-Error-Custom "Could not replace $destPath. Close any process using it and run the installer again, or run: capa upgrade"
+                Write-Error-Custom "Could not replace $destPath. Close any process using it and run the installer again, or run: capa update"
             }
         }
     }

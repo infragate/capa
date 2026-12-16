@@ -9,5 +9,5 @@ export function cliSubcommandFromArgv(argv: string[]): string | undefined {
 
 /** Subcommands that must not append human-readable text to stdout after they run. */
 export function shouldSkipVersionCheck(subcommand: string | undefined): boolean {
-	return subcommand === 'upgrade' || subcommand === 'activity-ingest';
+	return subcommand === 'update' || subcommand === 'activity-ingest';
 }

@@ -152,15 +152,16 @@ export async function getOrCreateSnapshot(
 		opts.repoUrl,
 	);
 
-	// Unpinned reference ("track latest"): nothing in resolveRef's unpinned path
-	// fetches, so a pre-existing mirror can resolve a stale latest tag / HEAD
-	// forever. A skill or tag published upstream *after* the initial clone would
-	// never be found until `--no-cache` wiped the cache. Refresh once so "latest"
-	// means latest. Only needed when the mirror pre-existed (a fresh clone is
+	// Floating reference (no lock pin and no `ref`: "track latest", or a branch /
+	// tag `version`): resolveRef only fetches when a ref is missing, so a
+	// pre-existing mirror can resolve a stale latest tag, HEAD or branch tip
+	// forever. A skill, tag or branch commit published upstream *after* the
+	// initial clone would never be found until `--no-cache` wiped the cache.
+	// Refresh once so "latest" means latest. Only needed when the mirror pre-existed (a fresh clone is
 	// already current) and best-effort so offline installs still resolve from the
 	// cached mirror.
-	const isUnpinned = !opts.pinnedSha && !opts.ref && !opts.version;
-	if (isUnpinned && mirrorPreexisted) {
+	const isFloating = !opts.pinnedSha && !opts.ref;
+	if (isFloating && mirrorPreexisted) {
 		try {
 			await fetchMirror(mirrorDir, authFetch);
 		} catch {

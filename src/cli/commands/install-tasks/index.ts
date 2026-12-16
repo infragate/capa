@@ -53,6 +53,9 @@ export function buildInstallTasks(
     installSubagentsTask(),
     pruneOrphanHooksTask(),
     installHooksTask(),
+    // Hook pins are resolved by install-hooks, after the first write, so save
+    // them too (otherwise a new or upgraded hook's pin never reaches disk).
+    writeLockfileTask('Writing hook pins'),
     installSystemActivityHooksTask(),
     openCredentialSetupTask({ skipOpen: !!opts?.skipCredentialOpen }),
   );

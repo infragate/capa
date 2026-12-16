@@ -48,3 +48,10 @@ it('ordinary empty cleanup deletes only the active lock', async () => {
   expect(existsSync(location.path)).toBe(false);
   expect(readFileSync(orphan, 'utf8')).toBe('unrelated');
 });
+
+it('writes the lock again after hooks install, so hook pins reach disk', async () => {
+  const { buildInstallTasks } = await import('../index');
+  const titles = buildInstallTasks().map((t) => t.title);
+  expect(titles.indexOf('Writing hook pins')).toBeGreaterThan(titles.indexOf('Installing hooks'));
+  expect(titles.indexOf('Installing hooks')).toBeGreaterThan(-1);
+});
