@@ -7,7 +7,9 @@
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",
-    "../src/shared/activity-run-boundary.ts"
+    "../src/shared/activity-run-boundary.ts",
+    "../src/shared/providers/brands.ts",
+    "../src/types/assets.d.ts"
   ],
   "exclude": ["node_modules", "dist"]
 }
