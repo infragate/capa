@@ -31,15 +31,21 @@ const TAG_VERSION = /^v?\d+\.\d+\.\d+([-+].*)?$/;
 function entries(lock: Lockfile | null): Map<string, Entry> {
   const out = new Map<string, Entry>();
   if (!lock) return out;
-  for (const s of lock.skills) out.set(s.id, { ...s, kind: 'skill' });
-  for (const p of lock.plugins) out.set(p.id, { ...p, kind: 'plugin' });
-  for (const h of lock.hooks ?? []) out.set(h.id, { ...h, kind: 'hook' });
+  // Keyed by kind too: a skill, plugin and hook can share an id.
+  for (const s of lock.skills) out.set(`skill:${s.id}`, { ...s, kind: 'skill' });
+  for (const p of lock.plugins) out.set(`plugin:${p.id}`, { ...p, kind: 'plugin' });
+  for (const h of lock.hooks ?? []) out.set(`hook:${h.id}`, { ...h, kind: 'hook' });
   return out;
+}
+
+/** Every id with a pin in the lock, any kind. */
+function lockIds(lock: Lockfile | null): Set<string> {
+  return new Set([...entries(lock).values()].map((e) => e.id));
 }
 
 /** Ids requested on the command line that have no pin in the lock. */
 export function unknownLockIds(lock: Lockfile | null, ids: string[]): string[] {
-  const known = entries(lock);
+  const known = lockIds(lock);
   return ids.filter((id) => !known.has(id));
 }
 
@@ -67,7 +73,7 @@ export function summarizeUpgrade(
       summary.pinned.push({ kind: e.kind, id: e.id, pin });
       continue;
     }
-    const prev = old.get(e.id);
+    const prev = old.get(`${e.kind}:${e.id}`);
     if (prev && prev.resolvedRef === e.resolvedRef && prev.bodySha256 === e.bodySha256) {
       summary.unchanged++;
     } else {
@@ -104,7 +110,7 @@ export async function upgradeCommand(
   if (scoped) {
     const unknown = unknownLockIds(before, scoped);
     if (unknown.length > 0) {
-      const known = [...entries(before).keys()].sort();
+      const known = [...lockIds(before)].sort();
       error(`Not in the lock: ${unknown.join(', ')}`);
       error(known.length > 0 ? `Ids in the lock: ${known.join(', ')}` : 'The lock has no pinned ids.');
       process.exit(ExitCode.USER_ERROR);

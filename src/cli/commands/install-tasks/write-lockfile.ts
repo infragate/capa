@@ -12,9 +12,9 @@ import {
 import type { InstallCtx } from './context';
 import { recordInstallFailure } from './install-error-policy';
 
-export function writeLockfileTask(): Task<InstallCtx> {
+export function writeLockfileTask(title = 'Writing lockfile'): Task<InstallCtx> {
   return {
-    title: 'Writing lockfile',
+    title,
     task: async (ctx) => {
       const skillIdsForLock = new Set(
         ctx.capabilities.skills

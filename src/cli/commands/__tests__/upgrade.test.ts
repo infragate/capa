@@ -92,6 +92,15 @@ describe('capa upgrade', () => {
     expect(s.pinned).toEqual([]);
   });
 
+  it('keeps a skill and a hook that share an id apart', () => {
+    const b = lock([skill({ id: 'shared' })], [], [hook({ id: 'shared' })]);
+    const a = lock([skill({ id: 'shared' })], [], [hook({ id: 'shared', bodySha256: sha('f') })]);
+    const s = summarizeUpgrade(b, a, ['shared']);
+    expect(s.upgraded.map((r) => `${r.kind} ${r.from} -> ${r.to}`)).toEqual(['hook body ccccccc -> body fffffff']);
+    expect(s.unchanged).toBe(1);
+    expect(unknownLockIds(b, ['shared'])).toEqual([]);
+  });
+
   it('lists entries that had no previous pin as new', () => {
     const s = summarizeUpgrade(null, after, ['branch-skill']);
     expect(s.upgraded).toEqual([{ kind: 'skill', id: 'branch-skill', from: 'new', to: 'main (1111111)' }]);

@@ -419,6 +419,16 @@ export class LockfileBuilder {
 	private skills: Map<string, LockSkillEntry> = new Map();
 	private plugins: Map<string, LockPluginEntry> = new Map();
 	private hooks: Map<string, LockHookEntry> = new Map();
+	/**
+	 * Pins dropped by `forget`, kept as the last known-good value: `build` writes
+	 * one back when nothing replaced it (its upgrade failed), unless the entry
+	 * was pruned from the capabilities file.
+	 */
+	private forgotten = {
+		skills: new Map<string, LockSkillEntry>(),
+		plugins: new Map<string, LockPluginEntry>(),
+		hooks: new Map<string, LockHookEntry>(),
+	};
 	private providerConfig: LockProviderConfigEntry[] = [];
 	private generator: string;
 	private generatedAt: string;
@@ -542,18 +552,18 @@ export class LockfileBuilder {
 	 * ids are given) so the next resolve moves them to the newest version the
 	 * capabilities file allows. `providerConfig` and the initial semantic key
 	 * are kept, so a no-op `capa upgrade` still leaves the lockfile untouched.
+	 * A forgotten pin that nothing replaces is written back by `build`.
 	 */
 	forget(ids?: Iterable<string>): void {
-		if (!ids) {
-			this.skills.clear();
-			this.plugins.clear();
-			this.hooks.clear();
-			return;
-		}
-		for (const id of ids) {
-			this.skills.delete(id);
-			this.plugins.delete(id);
-			this.hooks.delete(id);
+		const wanted = ids ? new Set(ids) : null;
+		for (const kind of ["skills", "plugins", "hooks"] as const) {
+			const live: Map<string, unknown> = this[kind];
+			const kept: Map<string, unknown> = this.forgotten[kind];
+			for (const [id, entry] of [...live]) {
+				if (wanted && !wanted.has(id)) continue;
+				kept.set(id, entry);
+				live.delete(id);
+			}
 		}
 	}
 
@@ -601,27 +611,31 @@ export class LockfileBuilder {
 		pluginIds: Set<string>,
 		hookIds?: Set<string>,
 	): void {
-		for (const id of [...this.skills.keys()]) {
-			if (!skillIds.has(id)) this.skills.delete(id);
-		}
-		for (const id of [...this.plugins.keys()]) {
-			if (!pluginIds.has(id)) this.plugins.delete(id);
-		}
-		if (hookIds) {
-			for (const id of [...this.hooks.keys()]) {
-				if (!hookIds.has(id)) this.hooks.delete(id);
+		const keep = { skills: skillIds, plugins: pluginIds, hooks: hookIds };
+		for (const kind of ["skills", "plugins", "hooks"] as const) {
+			const ids = keep[kind];
+			if (!ids) continue;
+			for (const map of [this[kind], this.forgotten[kind]] as Map<string, unknown>[]) {
+				for (const id of [...map.keys()]) {
+					if (!ids.has(id)) map.delete(id);
+				}
 			}
 		}
 	}
 
 	build(): Lockfile {
-		const skills = [...this.skills.values()].sort((a, b) =>
+		// A forgotten pin nothing replaced (its upgrade failed) stays as it was.
+		const withForgotten = <T>(live: Map<string, T>, kept: Map<string, T>): T[] => [
+			...live.values(),
+			...[...kept].filter(([id]) => !live.has(id)).map(([, e]) => e),
+		];
+		const skills = withForgotten(this.skills, this.forgotten.skills).sort((a, b) =>
 			a.id.localeCompare(b.id),
 		);
-		const plugins = [...this.plugins.values()].sort((a, b) =>
+		const plugins = withForgotten(this.plugins, this.forgotten.plugins).sort((a, b) =>
 			a.id.localeCompare(b.id),
 		);
-		const hooks = [...this.hooks.values()].sort((a, b) =>
+		const hooks = withForgotten(this.hooks, this.forgotten.hooks).sort((a, b) =>
 			a.id.localeCompare(b.id),
 		);
 		const lockfile: Lockfile = {
