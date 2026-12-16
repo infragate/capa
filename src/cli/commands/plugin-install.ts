@@ -406,6 +406,8 @@ export async function resolvePlugins(
   // `${PLUGIN_DATA}` dir names of every declared plugin, failed or not.
   const declaredDataIds = new Set<string>();
   const warnings: string[] = [];
+  /** Skill copy failures grouped by message, so one cause is one line, not one per skill and agent. */
+  const skillCopyFailures = new Map<string, string[]>();
   const failures: string[] = [];
 
   const registeredServerIds = new Set(mergedServers.map(s => s.id));
@@ -493,7 +495,9 @@ export async function resolvePlugins(
         if (err instanceof BlockedPhraseError) {
           throw err;
         }
-        warnings.push(`Failed to install skill "${entryId}" for ${client}: ${err.message}`);
+        const ids = skillCopyFailures.get(err.message) ?? [];
+        if (!ids.includes(entryId)) ids.push(entryId);
+        skillCopyFailures.set(err.message, ids);
       }
     }
   }
@@ -1188,6 +1192,12 @@ export async function resolvePlugins(
     rules: mergedRules.length > 0 ? mergedRules : capabilities.rules,
     resolvedPlugins,
   };
+
+  for (const [message, ids] of skillCopyFailures) {
+    // Failures, not warnings, so they count; the bare message dedupes against the same core-skill failure.
+    if (ids.length === 1) failures.push(`Failed to install skill "${ids[0]}": ${message}`);
+    else failures.push(message, `${ids.length} plugin skill(s) not installed because of the problem above: ${ids.join(", ")}`);
+  }
 
   // Warnings carry plugin-supplied names and keys: strip terminal controls.
   return {

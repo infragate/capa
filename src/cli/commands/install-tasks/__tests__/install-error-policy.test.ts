@@ -37,11 +37,12 @@ describe('getInstallErrorMode', () => {
 });
 
 describe('raiseInstallError', () => {
-  it('warns without throwing in warn mode', () => {
+  it('records without throwing in warn mode, as a failure only', () => {
     const c = ctx('warn');
     raiseInstallError(c, 'git not found');
     expect(c.failed).toBe(1);
-    expect(c.warnings).toEqual(['git not found']);
+    expect(c.failures).toEqual(['git not found']);
+    expect(c.warnings).toEqual([]);
   });
 
   it('throws in stop mode', () => {
@@ -52,10 +53,11 @@ describe('raiseInstallError', () => {
 });
 
 describe('recordInstallFailure', () => {
-  it('stores batch errors separately from warnings', () => {
+  it('keeps failures out of warnings, so each is shown once', () => {
     const warnCtx = ctx('warn');
     recordInstallFailure(warnCtx, 'skill a failed');
-    expect(warnCtx.warnings).toHaveLength(1);
+    expect(warnCtx.failures).toEqual(['skill a failed']);
+    expect(warnCtx.warnings).toHaveLength(0);
     expect(warnCtx.errors).toHaveLength(0);
 
     const stopCtx = ctx('stop');
@@ -71,9 +73,9 @@ describe('finishInstallBatch', () => {
     expect(() => finishInstallBatch(c, 2, '2 skills failed')).toThrow('2 skills failed');
   });
 
-  it('warns in warn mode', () => {
+  it('adds no summary line in warn mode', () => {
     const c = ctx('warn');
     finishInstallBatch(c, 2, '2 skills failed');
-    expect(c.warnings).toEqual(['2 skills failed']);
+    expect(c.warnings).toEqual([]);
   });
 });

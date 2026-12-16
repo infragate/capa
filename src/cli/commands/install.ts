@@ -222,7 +222,8 @@ async function installCommandBody(opts: {
   }
 
   const { ctx } = result;
-  for (const e of ctx.errors) error(e);
+  // Failures (also task crashes) live in ctx.failures; stop mode copies them into ctx.errors.
+  for (const e of new Set([...(ctx.failures ?? []), ...ctx.errors])) error(e);
   // The same notice can come from several hook installs (user and activity hooks).
   for (const w of new Set(ctx.warnings)) warn(w);
   if (result.completed && needsCapaMcpEntry(ctx.capabilitiesToUse)) {

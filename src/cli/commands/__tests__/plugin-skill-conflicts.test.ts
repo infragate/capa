@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, symlinkSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { Database } from 'bun:sqlite';
@@ -101,6 +101,18 @@ describe('plugin skills with the same name (#330)', () => {
       'Skill "handoff" is provided by plugins "mattpocock-skills" and "paad"; "/handoff" is mattpocock-skills\'s, ' +
         'and paad\'s is installed as "/paad-handoff". To make paad\'s version "/handoff", list it before "mattpocock-skills" in the capabilities file.',
     );
+  });
+
+  it('reports skills blocked by one cause as one counted failure, not a warning per skill', async () => {
+    mkdirSync(join(projectPath, 'skills'));
+    mkdirSync(join(projectPath, '.claude'));
+    symlinkSync(join(projectPath, 'skills'), join(projectPath, '.claude', 'skills'), 'junction');
+    const result = await run({ plugins: bothPlugins });
+
+    expect(result.warnings.some((w) => w.includes('symlink'))).toBe(false);
+    expect(result.failures).toHaveLength(2);
+    expect(result.failures[0]).toContain('Refusing to install through symlink');
+    expect(result.failures[1]).toBe('2 plugin skill(s) not installed because of the problem above: handoff, paad-handoff');
   });
 
   it('keeps a renamed skill in the plugin agent that uses it', async () => {
