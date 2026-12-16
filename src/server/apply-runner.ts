@@ -1,6 +1,5 @@
 import { readFileSync } from "fs";
 import { applyProject } from "../cli/commands/install-tasks/apply";
-import type { InstallCtx } from "../cli/commands/install-tasks/context";
 import { listWrapWorkspacesForProject } from "../cli/utils/wrap/workspace";
 import { isPathInside } from "../shared/paths";
 import type { CapaDatabase } from "../db/database";
@@ -227,13 +226,19 @@ export class ApplyRunner {
 		this.deps.emit(projectId, "apply-done", result);
 	}
 
-	/** Wrapped, and capa never installed into the real tree itself. */
-	private async isWrapOnly(projectId: string, projectPath: string): Promise<boolean> {
+	/**
+	 * Wrapped, and capa never installed into the real tree itself: no install
+	 * state (every real install records one, MCP-only ones too) and no managed
+	 * files there.
+	 */
+	async isWrapOnly(projectId: string, projectPath: string): Promise<boolean> {
+		const { db } = this.deps;
+		if (db.getProjectInstallState(projectId)) return false;
+		if (db.getManagedFiles(projectId).some((file) => isPathInside(file, projectPath))) {
+			return false;
+		}
 		const wrapped = this.deps.hasWrapWorkspaces ?? hasWrapWorkspaces;
-		if (!(await wrapped(projectPath))) return false;
-		return !this.deps.db
-			.getManagedFiles(projectId)
-			.some((file) => isPathInside(file, projectPath));
+		return wrapped(projectPath);
 	}
 
 	private async applyOnce(
@@ -271,9 +276,7 @@ export class ApplyRunner {
 		// shadows, never in the real tree (which may hold the user's own
 		// .claude/skills, symlinks and all). Validate credentials, write nothing.
 		const wrapOnly = await this.isWrapOnly(projectId, project.path);
-		const apply = wrapOnly
-			? configureOnly
-			: (this.deps.apply ?? applyProject);
+		const apply = this.deps.apply ?? applyProject;
 		const outcome = await withProjectLock(
 			projectId,
 			"server",
@@ -287,6 +290,7 @@ export class ApplyRunner {
 					serverUrl: this.deps.serverUrl(),
 					// The UI edits the file; it doesn't choose providers for later installs.
 					persistProviders: false,
+					noProjectWrites: wrapOnly,
 					// `where`/`which` from the daemon flash console windows on Windows,
 					// so check PATH only when the options (and so requiresCommands) changed.
 					skipPrerequisites: !runConfigure,
@@ -342,9 +346,10 @@ export class ApplyRunner {
 			skipped: ctx.skipped,
 			errors: [...new Set(errors)],
 			warnings: [...new Set(ctx.warnings)],
-			notices: wrapOnly
-				? [WRAP_ONLY_NOTICE]
-				: noticesFor(previous, authored, ctx.capabilitiesToUse, ctx.mcpConfigChanged),
+			notices: [
+				...(wrapOnly ? [WRAP_ONLY_NOTICE] : []),
+				...noticesFor(previous, authored, ctx.capabilitiesToUse, ctx.mcpConfigChanged),
+			],
 			// Skipping configure leaves the last known credential state standing.
 			...st.credentials,
 		});
@@ -354,27 +359,6 @@ export class ApplyRunner {
 
 const WRAP_ONLY_NOTICE =
 	"This project runs through capa wrap, so capa didn't write files into the project folder. Running wrap sessions pick up changes on their own.";
-
-/** Runs configure (OAuth detection, tool validation) and installs nothing. */
-const configureOnly: typeof applyProject = async (_projectId, opts) => {
-	const configureResult = opts.skipConfigure
-		? undefined
-		: await opts.configure?.(opts.capabilities, () => {});
-	return {
-		completed: true,
-		isWrapInstall: false,
-		ctx: {
-			added: 0,
-			failed: 0,
-			skipped: 0,
-			failures: [],
-			errors: [],
-			warnings: [],
-			capabilitiesToUse: opts.capabilities,
-			configureResult,
-		} as unknown as InstallCtx,
-	};
-};
 
 /**
  * What the user still has to do themselves. Kept as plain strings (D6): capa
@@ -491,6 +475,7 @@ export async function dispatchApply(
 		const installed = db.getProjectInstallState(projectId);
 		const current = await computeInstallFingerprint(project.path);
 		const pending =
+			!(await runner.isWrapOnly(projectId, project.path)) &&
 			!status.running &&
 			!status.queued &&
 			current !== null &&

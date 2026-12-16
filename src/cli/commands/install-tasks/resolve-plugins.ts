@@ -51,7 +51,7 @@ export function resolvePluginsTask(): Task<InstallCtx> {
             (platform, repoPath, auth, opts) => getRepoSnapshot(platform, repoPath, auth, opts),
             ctx.capabilitiesFile.path,
             ctx.lockBuilder,
-            { noCache: ctx.noCache },
+            { noCache: ctx.noCache, materializeProjectSkills: !ctx.noProjectWrites },
           );
         ctx.capabilitiesToUse = mergedCapabilities;
         if (!reportPluginResults(ctx, { warnings, failures })) return;
