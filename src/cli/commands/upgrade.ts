@@ -105,8 +105,8 @@ export async function upgradeCommand(
   const location = resolveLockfileLocation(projectPath, { config: capabilitiesFile });
   const before = await loadLockfile(projectPath, location);
 
-  // No lock yet: nothing is pinned, so this is a plain install.
-  const scoped = before && ids.length > 0 ? ids : undefined;
+  // With no ids (or no lock yet) this upgrades everything; named ids must be in the lock.
+  const scoped = ids.length > 0 ? ids : undefined;
   if (scoped) {
     const unknown = unknownLockIds(before, scoped);
     if (unknown.length > 0) {

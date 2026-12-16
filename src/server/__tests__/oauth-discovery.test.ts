@@ -88,6 +88,22 @@ describe("detectOAuth2Requirement", () => {
 		globalThis.fetch = originalFetch;
 	});
 
+	it("follows a private server's probe redirect to another private origin", async () => {
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url === "http://127.0.0.1:7001/mcp") {
+				return new Response(null, { status: 307, headers: { location: "http://127.0.0.1:7002/mcp" } });
+			}
+			if (url === "http://127.0.0.1:7002/mcp") {
+				return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
+			}
+			throw new Error(`unexpected fetch ${url}`);
+		}) as unknown as typeof fetch;
+
+		const result = await detectOAuth2Requirement("http://127.0.0.1:7001/mcp");
+		expect(result.status).toBe(OAuth2DetectionStatus.NOT_REQUIRED);
+	});
+
 	it("detects OAuth2 for path-based authorization servers via RFC 9728 metadata", async () => {
 		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);

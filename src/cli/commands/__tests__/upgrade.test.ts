@@ -106,3 +106,30 @@ describe('capa upgrade', () => {
     expect(s.upgraded).toEqual([{ kind: 'skill', id: 'branch-skill', from: 'new', to: 'main (1111111)' }]);
   });
 });
+
+describe('capa upgrade with ids and no lock', () => {
+  it('rejects the ids instead of upgrading everything', async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import('fs');
+    const { tmpdir } = await import('os');
+    const { join } = await import('path');
+    const { spyOn } = await import('bun:test');
+    const install = await import('../install');
+    const { upgradeCommand } = await import('../upgrade');
+    const dir = mkdtempSync(join(tmpdir(), 'capa-upgrade-nolock-'));
+    writeFileSync(join(dir, 'capabilities.yaml'), 'providers: []\n');
+    const cwd = spyOn(process, 'cwd').mockReturnValue(dir);
+    const exit = spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`exit ${code}`);
+    }) as never);
+    const installSpy = spyOn(install, 'installCommand').mockResolvedValue(undefined);
+    try {
+      await expect(upgradeCommand(['typo-id'])).rejects.toThrow(/^exit [1-9]/);
+      expect(installSpy).not.toHaveBeenCalled();
+    } finally {
+      installSpy.mockRestore();
+      exit.mockRestore();
+      cwd.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
