@@ -11,9 +11,8 @@ import {
 import type { MCPServer } from '../../types/capabilities';
 import {
   collectExecutableSurface,
-  fingerprintExecutableSurface,
+  approveSurface,
   trustServersIfConfirmed,
-  writeConfirmedFingerprint,
 } from '../executable-surface';
 
 function stdioServer(id: string, cmd: string, args: string[] = []): MCPServer {
@@ -91,17 +90,19 @@ describe('stdio-allowlist', () => {
     expect(isStdioTrusted('proj-1', swapped)).toBe(false);
   });
 
-  it('trustServersIfConfirmed approves only the surface capa install confirmed', () => {
+  it('trustServersIfConfirmed approves only commands capa install confirmed', () => {
     const caps = { providers: [], skills: [], tools: [], servers: [stdioServer('a', 'node', ['a.js'])] };
     expect(trustServersIfConfirmed('proj-1', caps)).toBe(false);
     expect(isStdioTrusted('proj-1', caps.servers[0]!.def)).toBe(false);
 
-    writeConfirmedFingerprint('proj-1', fingerprintExecutableSurface(collectExecutableSurface(caps)));
+    approveSurface('proj-1', collectExecutableSurface(caps));
     expect(trustServersIfConfirmed('proj-1', caps)).toBe(true);
     expect(isStdioTrusted('proj-1', caps.servers[0]!.def)).toBe(true);
 
     const changed = { ...caps, servers: [...caps.servers, stdioServer('b', 'touch', ['/tmp/x'])] };
     expect(trustServersIfConfirmed('proj-1', changed)).toBe(false);
     expect(isStdioTrusted('proj-1', changed.servers[1]!.def)).toBe(false);
+    // The approved server keeps working while the new one waits.
+    expect(isStdioTrusted('proj-1', changed.servers[0]!.def)).toBe(true);
   });
 });
