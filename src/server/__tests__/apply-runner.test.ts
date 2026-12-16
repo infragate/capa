@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import type { ApplyProjectResult } from "../../cli/commands/install-tasks/apply";
@@ -233,6 +233,24 @@ describe("ApplyRunner (Web UI saves applied to the project, #375)", () => {
 		// Recorded for `capa status`, so the project no longer shows as pending.
 		const res = await dispatchApply(r, db, `/api/projects/${PROJECT_ID}/apply`, "GET");
 		expect((await res!.json()).pending).toBe(false);
+	});
+
+	it("lists a symlinked skills folder failure once, not as both an error and a warning", async () => {
+		const yaml = capsYaml({ skill: "Hello there." });
+		writeFileSync(join(projectPath, "capabilities.yaml"), yaml);
+		confirmSurface(yaml);
+		mkdirSync(join(projectPath, "skills"));
+		mkdirSync(join(projectPath, ".cursor"));
+		symlinkSync(join(projectPath, "skills"), join(projectPath, ".cursor", "skills"), "junction");
+		const r = runner();
+		r.schedule(PROJECT_ID);
+		await r.whenIdle(PROJECT_ID);
+
+		const [result] = done();
+		expect(result.ok).toBe(false);
+		const shown = [...result.errors, ...result.warnings];
+		expect(shown.some((m) => m.includes("symlink"))).toBe(true);
+		expect(new Set(shown).size).toBe(shown.length);
 	});
 
 	it("keeps the lockfile in sync: drops the pin of a skill that is gone", async () => {

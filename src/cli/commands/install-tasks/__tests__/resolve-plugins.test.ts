@@ -23,15 +23,25 @@ describe('reportPluginResults', () => {
     expect(reportPluginResults(c, { warnings: [FAILED, NOTE], failures: [FAILED] })).toBe(true);
     expect(c.failed).toBe(1);
     expect(c.failures).toEqual([FAILED]);
-    // Reported once: as the failure, plus the unrelated warning.
-    expect(c.warnings).toEqual([NOTE, FAILED]);
+    // Reported once: as the failure; only the unrelated note is a warning.
+    expect(c.warnings).toEqual([NOTE]);
   });
 
   it('fails the plugin step when every plugin failed, without repeating the message', () => {
     const c = ctx(1, 0);
     expect(reportPluginResults(c, { warnings: [FAILED], failures: [FAILED] })).toBe(false);
     expect(c.failed).toBe(1);
-    expect(c.warnings).toEqual([FAILED]);
+    expect(c.failures).toEqual([FAILED]);
+    expect(c.warnings).toEqual([]);
+  });
+
+  it('counts every blocked plugin skill, not every grouped line', () => {
+    const c = ctx(1, 1);
+    const skillFailures = { messages: ['blocked', '3 plugin skill(s) not installed for cursor because of the problem above: a, b, c'], count: 3 };
+    expect(reportPluginResults(c, { warnings: [], failures: [], skillFailures })).toBe(true);
+    expect(c.failed).toBe(3);
+    expect(c.failures).toEqual(skillFailures.messages);
+    expect(c.warnings).toEqual([]);
   });
 
   it('leaves a clean resolve alone', () => {
@@ -54,5 +64,26 @@ describe('reportPluginResults', () => {
     const c = ctx(2, 1, 'stop');
     expect(reportPluginResults(c, { warnings: [FAILED], failures: [FAILED] })).toBe(true);
     expect(c.errors).toEqual([FAILED]);
+  });
+
+  it('stops the install in stop mode when plugin skills could not be copied, like core skills', () => {
+    const c = ctx(1, 1, 'stop');
+    const skillFailures = {
+      messages: ['blocked', '2 plugin skill(s) not installed for cursor because of the problem above: a, b'],
+      count: 2,
+    };
+    expect(() => reportPluginResults(c, { warnings: [], failures: [], skillFailures })).toThrow(
+      '2 plugin skill(s) failed to install',
+    );
+    // The causes are recorded before the stop, so they are still reported.
+    expect(c.failures).toEqual(skillFailures.messages);
+    expect(c.failed).toBe(2);
+  });
+
+  it('keeps going in warn mode when plugin skills could not be copied', () => {
+    const c = ctx(1, 1);
+    const skillFailures = { messages: ['Failed to install skill "a" for cursor: blocked'], count: 1 };
+    expect(reportPluginResults(c, { warnings: [], failures: [], skillFailures })).toBe(true);
+    expect(c.failed).toBe(1);
   });
 });

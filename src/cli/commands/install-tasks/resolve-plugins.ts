@@ -9,7 +9,7 @@ import {
   collectPluginSkillWarnings,
   collectUnreferencedPluginServerWarnings,
 } from './helpers/tool-warnings';
-import { raiseInstallError, recordInstallFailure } from './install-error-policy';
+import { finishInstallBatch, raiseInstallError, recordInstallFailure } from './install-error-policy';
 
 /**
  * Report what resolvePlugins returned. A plugin that failed to resolve is an
@@ -20,7 +20,11 @@ import { raiseInstallError, recordInstallFailure } from './install-error-policy'
  */
 export function reportPluginResults(
   ctx: InstallCtx,
-  { warnings, failures }: { warnings: string[]; failures: string[] },
+  {
+    warnings,
+    failures,
+    skillFailures,
+  }: { warnings: string[]; failures: string[]; skillFailures?: { messages: string[]; count: number } },
 ): boolean {
   // `failures` are also in `warnings`; match them exactly, never by wording.
   const failed = new Set(failures);
@@ -32,6 +36,17 @@ export function reportPluginResults(
     return false;
   }
   for (const failure of failures) recordInstallFailure(ctx, failure);
+  if (skillFailures && skillFailures.count > 0) {
+    for (const message of skillFailures.messages) recordInstallFailure(ctx, message);
+    // A grouped line stands for several skills: count each failed skill install.
+    ctx.failed += skillFailures.count - skillFailures.messages.length;
+    // Like core skills: stop mode ends the install here.
+    finishInstallBatch(
+      ctx,
+      skillFailures.count,
+      `${skillFailures.count} plugin skill(s) failed to install. See the errors above for details.`,
+    );
+  }
   return true;
 }
 
@@ -40,31 +55,32 @@ export function resolvePluginsTask(): Task<InstallCtx> {
     title: 'Resolving plugins',
     task: async (ctx) => {
       const authFetch = createAuthenticatedFetch(ctx.db);
+      let result: Awaited<ReturnType<typeof resolvePlugins>>;
       try {
-        const { mergedCapabilities, tempDirsToCleanup, warnings, failures } =
-          await resolvePlugins(
-            ctx.capabilities,
-            ctx.projectPath,
-            ctx.projectId,
-            authFetch,
-            ctx.db,
-            (platform, repoPath, auth, opts) => getRepoSnapshot(platform, repoPath, auth, opts),
-            ctx.capabilitiesFile.path,
-            ctx.lockBuilder,
-            { noCache: ctx.noCache, materializeProjectSkills: !ctx.noProjectWrites },
-          );
-        ctx.capabilitiesToUse = mergedCapabilities;
-        if (!reportPluginResults(ctx, { warnings, failures })) return;
-        for (const dir of tempDirsToCleanup) {
-          try {
-            rmSync(dir, { recursive: true, force: true });
-          } catch {}
-        }
+        result = await resolvePlugins(
+          ctx.capabilities,
+          ctx.projectPath,
+          ctx.projectId,
+          authFetch,
+          ctx.db,
+          (platform, repoPath, auth, opts) => getRepoSnapshot(platform, repoPath, auth, opts),
+          ctx.capabilitiesFile.path,
+          ctx.lockBuilder,
+          { noCache: ctx.noCache, materializeProjectSkills: !ctx.noProjectWrites },
+        );
       } catch (err: any) {
         if (err instanceof BlockedPhraseError) throw err;
         raiseInstallError(ctx, `Plugin resolution failed: ${err.message}`);
         return;
       }
+      ctx.capabilitiesToUse = result.mergedCapabilities;
+      for (const dir of result.tempDirsToCleanup) {
+        try {
+          rmSync(dir, { recursive: true, force: true });
+        } catch {}
+      }
+      // Outside the try: a stop-mode throw here must not be re-reported as "Plugin resolution failed".
+      if (!reportPluginResults(ctx, result)) return;
       ctx.warnings.push(...collectPluginSkillWarnings(ctx.capabilitiesToUse));
       ctx.warnings.push(...collectUnreferencedPluginServerWarnings(ctx.capabilitiesToUse));
       const providers = ctx.capabilitiesToUse.providers ?? ctx.resolvedProviders;
