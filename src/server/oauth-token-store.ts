@@ -1,4 +1,8 @@
 import type { CapaDatabase } from "../db/database";
+import {
+	fetchCheckingRedirects,
+	sameOriginOrPublicHttps,
+} from "../shared/safe-remote-url";
 import { logger } from "../shared/logger";
 import { isPermanentRefreshFailure } from "../shared/oauth-refresh";
 import type { OAuth2Config } from "../types/oauth";
@@ -127,13 +131,17 @@ export async function refreshAccessToken(
 			return false;
 		}
 
-		const response = await fetch(tokenEndpoint, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/x-www-form-urlencoded",
+		const response = await fetchCheckingRedirects(
+			tokenEndpoint,
+			{
+				method: "POST",
+				headers: {
+					"Content-Type": "application/x-www-form-urlencoded",
+				},
+				body: new URLSearchParams(tokenParams).toString(),
 			},
-			body: new URLSearchParams(tokenParams).toString(),
-		});
+			sameOriginOrPublicHttps(tokenEndpoint),
+		);
 
 		if (!response.ok) {
 			const body = await response.text();

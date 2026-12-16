@@ -3,6 +3,11 @@ import { join } from "path";
 import type { AuthenticatedFetch } from "../../authenticated-fetch";
 import { type CachePlatform, getOrCreateSnapshot } from "../../cache";
 import { getGitProvider } from "../../git-providers/registry";
+import {
+	assertPublicHttpsUrl,
+	fetchCheckingRedirects,
+	sameOriginOrPublicHttps,
+} from "../../safe-remote-url";
 import { marketplaceNameToSlug, parseMarketplaceJson } from "./parse";
 import { parseGithubOrGitlabUrl } from "./sources";
 import type {
@@ -254,7 +259,16 @@ async function fetchJsonUrl(
 ): Promise<ParsedMarketplace> {
 	let response: Response;
 	try {
-		response = await authFetch.fetch(url);
+		// A localhost marketplace is allowed for local development; anything
+		// else, and every redirect, must be public https.
+		const host = new URL(url).hostname;
+		const check =
+			host === "localhost" || host === "127.0.0.1"
+				? sameOriginOrPublicHttps(url)
+				: assertPublicHttpsUrl;
+		response = await fetchCheckingRedirects(url, {}, check, (u, init) =>
+			authFetch.fetch(u, init),
+		);
 	} catch (err: any) {
 		throw new Error(`Failed to fetch ${url}: ${err?.message ?? err}`);
 	}

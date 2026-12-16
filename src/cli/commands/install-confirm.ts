@@ -1,44 +1,47 @@
 import { info, isYes, prompt } from '../ui';
 import type { Capabilities } from '../../types/capabilities';
 import {
+  approveSurface,
   collectExecutableSurface,
-  fingerprintExecutableSurface,
   formatExecutableSurface,
-  readConfirmedFingerprint,
-  writeConfirmedFingerprint,
+  isSurfaceEmpty,
+  pendingSurface,
 } from '../../shared/executable-surface';
 
+/**
+ * Show and confirm only the commands this project hasn't approved before.
+ * Each command is asked about once; unchanged or removed ones never prompt.
+ */
 export async function confirmInstallExecution(opts: {
   projectId: string;
   capabilities: Capabilities;
   dryRun?: boolean;
 }): Promise<'proceed' | 'dry-run'> {
   const surface = collectExecutableSurface(opts.capabilities);
-  const fingerprint = fingerprintExecutableSurface(surface);
-  const summary = formatExecutableSurface(surface);
-
-  const previous = readConfirmedFingerprint(opts.projectId);
-  const changed = previous !== fingerprint;
-
-  if (opts.dryRun || changed) {
-    info('Executable surface for this install:');
-    for (const line of summary.split('\n')) {
-      info(line);
-      if (opts.dryRun) console.log(line);
-    }
-  }
 
   if (opts.dryRun) {
+    info('Executable surface for this install:');
+    for (const line of formatExecutableSurface(surface).split('\n')) {
+      info(line);
+      console.log(line);
+    }
     info('Dry run — no changes were made.');
     return 'dry-run';
   }
 
-  if (!changed) {
+  const pending = pendingSurface(opts.projectId, surface);
+  if (isSurfaceEmpty(pending)) {
+    approveSurface(opts.projectId, surface);
     return 'proceed';
   }
 
+  info('New commands this install will run:');
+  for (const line of formatExecutableSurface(pending).split('\n')) {
+    info(line);
+  }
+
   if (isYes()) {
-    writeConfirmedFingerprint(opts.projectId, fingerprint);
+    approveSurface(opts.projectId, surface);
     return 'proceed';
   }
 
@@ -56,6 +59,6 @@ export async function confirmInstallExecution(opts: {
   if (!ok) {
     throw new Error('Install cancelled.');
   }
-  writeConfirmedFingerprint(opts.projectId, fingerprint);
+  approveSurface(opts.projectId, surface);
   return 'proceed';
 }

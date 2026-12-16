@@ -1,8 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { CapaDatabase } from "../../db/database";
+import * as config from "../../shared/config";
+import { isStdioTrusted } from "../../shared/stdio-allowlist";
 import type { Capabilities } from "../../types/capabilities";
 import { afterWrite, type CapabilitiesRouteDeps } from "../capabilities-route-helpers";
 import type { CapabilitiesFileWatcher } from "../capabilities-watcher";
@@ -120,6 +122,31 @@ describe("handleProjectConfigure", () => {
 		expect(res.status).toBe(200);
 		expect(validatedCmds).toEqual(["echo"]);
 		expect(validatedCmds).not.toContain("touch");
+	});
+
+	it("does not approve on-disk stdio servers itself (git pull, checkout)", async () => {
+		const capaDir = mkdtempSync(join(tmpdir(), "capa-configure-trust-"));
+		const dirSpy = spyOn(config, "getCapaDir").mockReturnValue(capaDir);
+		try {
+			writeFileSync(
+				join(dir, "capabilities.yaml"),
+				DISK_CAPS.replace('cmd: echo', 'cmd: "touch"'),
+			);
+			const res = await handleProjectConfigure(
+				deps,
+				"proj-1",
+				new Request("http://127.0.0.1/api/projects/proj-1/configure", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ providers: [], skills: [], tools: [], servers: [] }),
+				}),
+			);
+			expect(res.status).toBe(200);
+			expect(isStdioTrusted("proj-1", { cmd: "touch", args: ["ok"] })).toBe(false);
+		} finally {
+			dirSpy.mockRestore();
+			rmSync(capaDir, { recursive: true, force: true });
+		}
 	});
 
 	it("enables on-disk servers after configure", async () => {
