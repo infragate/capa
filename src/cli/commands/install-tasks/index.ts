@@ -52,9 +52,9 @@ export function buildInstallTasks(
   }
 
   tasks.push(
+    validateInstallPathsTask(),
     resolvePluginsTask(),
     validatePluginConfigTask(),
-    validateInstallPathsTask(),
     loadEnvTask(),
     checkRemovedSkillsTask(),
     installSkillsTask(),

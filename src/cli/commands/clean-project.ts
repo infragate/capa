@@ -1,7 +1,7 @@
 import { existsSync, realpathSync } from 'fs';
 import { rm } from 'fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'path';
-import { isCapaOwnedInstallPath } from '../../shared/install-path-guard';
+import { isCapaOwnedInstallPath, resolveInstallDest, sameRealPath } from '../../shared/install-path-guard';
 import { isUnderWrapWorkspacesDir } from '../../shared/workspaces/paths';
 import { canonicalizePath, detectCapabilitiesFile } from '../../shared/paths';
 import { parseCapabilitiesFile } from '../../shared/capabilities';
@@ -72,6 +72,7 @@ async function cleanSkillInstallDirs(
   skillIds: string[],
   localSources: string[],
   warnings: string[],
+  managedFiles: string[],
 ): Promise<number> {
   let removed = 0;
   if (skillIds.length === 0 || providers.length === 0) return removed;
@@ -87,8 +88,8 @@ async function cleanSkillInstallDirs(
       if (!skippedProviderRoots.has(skillsRoot)) {
         skippedProviderRoots.add(skillsRoot);
         warnings.push(
-          `Skipped skill cleanup under ${provider.skillsDir}: not a capa-owned path ` +
-            `(often a symlink to project source — e.g. .cursor/skills → ../skills).`,
+          `Skipped skill cleanup under ${provider.skillsDir}: capa can't write there ` +
+            `(a link that leaves the project, points nowhere, or goes into .git).`,
         );
       }
       continue;
@@ -101,6 +102,9 @@ async function cleanSkillInstallDirs(
       // A provider whose skills dir is the project's own `skills/` (OpenClaw)
       // would otherwise point at a `type: local` skill's committed source.
       if (overlapsAny(skillDir, localSources)) continue;
+      // Through a folder link the skill sits in a folder others share (e.g.
+      // the project's own skills/): delete only what capa recorded writing.
+      if (!isManagedThroughLink(projectPath, skillDir, managedFiles)) continue;
       try {
         await rm(skillDir, { recursive: true, force: true });
         removed++;
@@ -115,6 +119,19 @@ async function cleanSkillInstallDirs(
   }
 
   return removed;
+}
+
+/** False when `dir` is reached through a folder link and no managed row is that real folder. */
+function isManagedThroughLink(projectPath: string, dir: string, managedFiles: string[]): boolean {
+  const real = resolveInstallDest(projectPath, dir);
+  if (sameRealPath(real, resolve(dir))) return true;
+  return managedFiles.some((m) => {
+    try {
+      return sameRealPath(realpathSync(m), real);
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** True when `dir` is, contains, or sits inside one of `paths`. */
@@ -217,6 +234,7 @@ export async function cleanProject(opts: CleanProjectOptions): Promise<CleanProj
         skillIds,
         localSkillSources,
         warnings,
+        managedFiles,
       );
 
   let managedFilesRemoved = 0;

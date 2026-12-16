@@ -143,7 +143,7 @@ export function installRulesTask(): Task<InstallCtx> {
 
       task.output = 'writing files…';
       // Placement diagnostics were already reported by the prune task.
-      const { warnings, removedNativeFiles } = installRules(
+      const { warnings, failures, removedNativeFiles } = installRules(
         ctx.projectPath,
         installedRules,
         providers,
@@ -153,12 +153,17 @@ export function installRulesTask(): Task<InstallCtx> {
           onInstructionTargetWritten: (filePath) =>
             ctx.db.addManagedInstructionTarget(ctx.projectId, filePath),
           conflicts: resolveRuleConflictMode(ctx.capabilitiesToUse.options),
+          collectFailures: true,
         },
       );
       for (const filePath of removedNativeFiles) {
         ctx.db.removeManagedFile(ctx.projectId, filePath);
       }
       ctx.warnings.push(...warnings);
+      // A blocked folder was already reported by the validate task: say it once.
+      for (const message of new Set(failures)) {
+        if (!ctx.failures?.includes(message)) recordInstallFailure(ctx, message);
+      }
       ctx.added += installedRules.length + removedNativeFiles.length;
       task.title =
         failedInTask > 0

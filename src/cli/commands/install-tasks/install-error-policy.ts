@@ -32,6 +32,11 @@ export function recordInstallFailure(ctx: InstallCtx, message: string): void {
   if (shouldStopOnInstallError(ctx)) ctx.errors.push(message);
 }
 
+/** Mark an already recorded failure as a project setup problem (see `InstallCtx.setupFailures`). */
+export function markSetupFailure(ctx: InstallCtx, message: string): void {
+  (ctx.setupFailures ??= []).push(message);
+}
+
 /** After a batch, throw a summary in `stop` mode when anything failed in the batch (warn mode: the task title already says it). */
 export function finishInstallBatch(
   ctx: InstallCtx,

@@ -9,6 +9,10 @@ export type ApplyStripView =
       applyId: string;
       failed: boolean;
       messages: string[];
+      /** Project layout problems, shown apart; running again won't fix them. */
+      setup: string[];
+      /** Offer Retry: something in this run failed, not only the project's layout. */
+      retry: boolean;
       notices: string[];
       needsCredentials: boolean;
     }
@@ -28,7 +32,8 @@ export function applyStripView(
   const last = status.last;
   if (last && last.applyId !== dismissedApplyId) {
     const messages = [...last.errors, ...last.warnings];
-    if (last.ok && messages.length === 0) {
+    const setup = last.setup ?? [];
+    if (last.ok && messages.length === 0 && setup.length === 0) {
       return { kind: 'applied', applyId: last.applyId, notices: last.notices };
     }
     return {
@@ -36,6 +41,8 @@ export function applyStripView(
       applyId: last.applyId,
       failed: !last.completed,
       messages,
+      setup,
+      retry: !last.completed || last.errors.length > 0,
       notices: last.notices,
       needsCredentials: last.needsCredentials,
     };

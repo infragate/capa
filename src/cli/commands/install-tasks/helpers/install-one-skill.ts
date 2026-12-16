@@ -9,7 +9,6 @@ import { getProvider, getAllProviders } from '../../../../shared/providers';
 import { getGitProvider } from '../../../../shared/git-providers/registry';
 import { LockfileBuilder, preserveResolvedVersion } from '../../../../shared/lockfile';
 import { assertSafeRepoPath } from '../../../../shared/repo-file';
-import { assertCapaOwnedInstallPath } from '../../../../shared/install-path-guard';
 import {
   describeUnsafeCapabilityId,
   isSafeCapabilityId,
@@ -32,6 +31,7 @@ import { isVerbose } from '../../../ui';
 import * as repoSnapshot from './repo-snapshot';
 import { findSkillsInDirectory, readSkillFromDirectory } from './skill-discovery';
 import type { SkillInstallOutcome } from '../context';
+import { prepareSkillDir } from './skill-dest';
 
 /** An HTML document (e.g. a repository web page), which is never a SKILL.md. */
 export function looksLikeHtml(text: string): boolean {
@@ -375,6 +375,8 @@ export async function installOneSkill(
     }
   }
 
+  // Real folders written for this skill: agents can share one through a link.
+  const seen = new Set<string>();
   for (const client of clients) {
     const providerEntry = getProvider(client);
 
@@ -395,24 +397,28 @@ export async function installOneSkill(
     const skillsBaseDir = join(projectPath, providerEntry.skillsDir);
     const skillDir = assertSafeRepoPath(skillsBaseDir, skill.id);
     const skillMdPath = join(skillDir, 'SKILL.md');
-    assertCapaOwnedInstallPath(projectPath, skillDir);
-
-    if (existsSync(skillDir)) {
+    const plan = prepareSkillDir({
+      projectPath,
+      dir: skillDir,
+      sourceDir: skillSourceDir,
+      managed: trackManaged ? db.getManagedFiles(projectId) : null,
+      seen,
+    });
+    if (plan.action === 'exists') {
+      throw new Error(
+        `Directory already exists: ${skillDir}\n` +
+          'Passthrough will not overwrite existing skill directories. Delete it manually and retry.',
+      );
+    }
+    if (plan.action === 'skip') {
       if (trackManaged) {
-        const managedFiles = db.getManagedFiles(projectId);
-        if (!managedFiles.includes(skillDir)) {
-          throw new Error(
-            `Directory already exists and is not managed by capa: ${skillDir}\n` +
-              `Please delete it manually and run "capa install" again.`,
-          );
-        }
-        rmSync(skillDir, { recursive: true, force: true });
-      } else {
-        throw new Error(
-          `Directory already exists: ${skillDir}\n` +
-            'Passthrough will not overwrite existing skill directories. Delete it manually and retry.',
-        );
+        // A shared folder is managed for this agent too. A skill's own source
+        // never is: a stale row (written through the link by an old version)
+        // would let cleanup delete it.
+        if (plan.reason === 'shared') db.addManagedFile(projectId, skillDir);
+        else db.removeManagedFile(projectId, skillDir);
       }
+      continue;
     }
 
     if (skillSourceDir) {

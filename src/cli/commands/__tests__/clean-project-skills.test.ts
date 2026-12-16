@@ -149,7 +149,7 @@ describe('cleanProject skill directories', () => {
       'utf-8',
     );
     mkdirSync(join(tempDir, '.cursor'), { recursive: true });
-    symlinkSync(join(tempDir, 'skills'), join(tempDir, '.cursor', 'skills'));
+    symlinkSync(join(tempDir, 'skills'), join(tempDir, '.cursor', 'skills'), 'junction');
 
     const capabilities: Capabilities = {
       providers: ['cursor'],
@@ -165,7 +165,34 @@ describe('cleanProject skill directories', () => {
 
     expect(existsSync(join(tempDir, 'skills', 'ci-monitor', 'SKILL.md'))).toBe(true);
     expect(result.skillDirsRemoved).toBe(0);
-    expect(result.warnings.some((w) => w.includes('Skipped skill cleanup'))).toBe(true);
+  });
+
+  it('removes a skill it installed through a folder link inside the project, and keeps hand-written ones', async () => {
+    for (const id of ['installed', 'handmade']) {
+      mkdirSync(join(tempDir, 'skills', id), { recursive: true });
+      writeFileSync(join(tempDir, 'skills', id, 'SKILL.md'), `---
+name: ${id}
+---
+`, 'utf-8');
+    }
+    mkdirSync(join(tempDir, '.cursor'), { recursive: true });
+    symlinkSync(join(tempDir, 'skills'), join(tempDir, '.cursor', 'skills'), 'junction');
+
+    const capabilities: Capabilities = {
+      providers: ['cursor'],
+      skills: ['installed', 'handmade'].map((id) => ({ id, type: 'inline' as const, def: { content: id } })),
+      servers: [],
+      tools: [],
+    };
+    const db = new CapaDatabase(dbPath);
+    const projectId = 'capa-clean-skills-link';
+    db.addManagedFile(projectId, join(tempDir, '.cursor', 'skills', 'installed'));
+    const result = await cleanProject({ projectPath: tempDir, projectId, db, capabilities });
+    db.close();
+
+    expect(existsSync(join(tempDir, 'skills', 'installed'))).toBe(false);
+    expect(existsSync(join(tempDir, 'skills', 'handmade', 'SKILL.md'))).toBe(true);
+    expect(result.skillDirsRemoved).toBe(1);
   });
 
   it('cleans wrap shadow managed files without sweeping the real project tree', async () => {
@@ -178,7 +205,7 @@ describe('cleanProject skill directories', () => {
       mkdirSync(join(tempDir, 'skills', 'demo-skill'), { recursive: true });
       writeFileSync(join(tempDir, 'skills', 'demo-skill', 'SKILL.md'), '---\nname: demo\n---\n', 'utf-8');
       mkdirSync(join(tempDir, '.cursor'), { recursive: true });
-      symlinkSync(join(tempDir, 'skills'), join(tempDir, '.cursor', 'skills'));
+      symlinkSync(join(tempDir, 'skills'), join(tempDir, '.cursor', 'skills'), 'junction');
 
       const workspacesDir = getWorkspacesDir();
       const projectId = 'capa-clean-wrap-only';

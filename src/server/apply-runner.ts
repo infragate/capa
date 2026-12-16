@@ -35,6 +35,11 @@ export interface ApplyResult {
 	failed: number;
 	skipped: number;
 	errors: string[];
+	/**
+	 * Problems with the project's layout (e.g. a skills folder that links
+	 * outside the project). Running again won't fix them; not in `errors`.
+	 */
+	setup: string[];
 	warnings: string[];
 	/** Things capa could not do for the user, e.g. "start a new agent session". */
 	notices: string[];
@@ -348,7 +353,8 @@ export class ApplyRunner {
 				};
 			}
 		}
-		const errors = [...ctx.failures, ...ctx.errors];
+		const setup = new Set(ctx.setupFailures ?? []);
+		const errors = [...ctx.failures, ...ctx.errors].filter((e) => !setup.has(e));
 		if (outcome.error !== undefined) {
 			errors.push(
 				outcome.error instanceof Error
@@ -362,6 +368,7 @@ export class ApplyRunner {
 			failed: ctx.failed,
 			skipped: ctx.skipped,
 			errors: [...new Set(errors)],
+			setup: [...setup],
 			warnings: [...new Set(ctx.warnings)],
 			notices: [
 				...(wrapOnly ? [WRAP_ONLY_NOTICE] : []),
@@ -423,6 +430,7 @@ function emptyResult(
 		failed: 0,
 		skipped: 0,
 		errors: [],
+		setup: [],
 		warnings: [],
 		notices: [],
 		needsCredentials: false,
@@ -432,7 +440,10 @@ function emptyResult(
 		...fields,
 	};
 	result.ok =
-		result.completed && result.failed === 0 && result.errors.length === 0;
+		result.completed &&
+		result.failed === 0 &&
+		result.errors.length === 0 &&
+		result.setup.length === 0;
 	return result;
 }
 
