@@ -265,8 +265,8 @@ export async function readTextCapped(
 /**
  * `fetch` that runs `check` on the URL and on every redirect target before
  * sending, so a server can't bounce the request somewhere `check` forbids.
- * 301/302/303 turn a POST into a body-less GET, and credentials are dropped
- * when the origin changes, like browsers do.
+ * 301/302/303 turn a POST into a body-less GET, like browsers do. When the
+ * origin changes, only the Accept and Content-Type headers are kept.
  */
 export async function fetchCheckingRedirects(
 	urlString: string,
@@ -285,9 +285,11 @@ export async function fetchCheckingRedirects(
 		}
 		const next = new URL(location, current);
 		if (next.origin !== new URL(current).origin) {
-			const headers = new Headers(request.headers);
-			for (const name of ["authorization", "cookie", "proxy-authorization"]) {
-				headers.delete(name);
+			// Any other header may hold a secret approved only for the first origin.
+			const headers = new Headers();
+			for (const name of ["accept", "content-type"]) {
+				const value = new Headers(request.headers).get(name);
+				if (value) headers.set(name, value);
 			}
 			request = { ...request, headers };
 		}
