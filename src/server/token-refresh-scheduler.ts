@@ -3,7 +3,6 @@
 
 import type { CapaDatabase } from "../db/database";
 import { logger } from "../shared/logger";
-import type { OAuth2Config } from "../types/oauth";
 import type { GitIntegrationManager } from "./git-integration-manager";
 import type { OAuth2Manager } from "./oauth-manager";
 
@@ -126,8 +125,6 @@ export class TokenRefreshScheduler {
 							continue;
 						}
 
-						const oauth2Config = server.def.oauth2;
-
 						// Get token data
 						const tokenData = this.db.getOAuthToken(projectId, serverId);
 						if (!tokenData) {
@@ -162,7 +159,7 @@ export class TokenRefreshScheduler {
 								const success = await this.oauth2Manager.refreshAccessToken(
 									projectId,
 									serverId,
-									oauth2Config as OAuth2Config,
+									server.def,
 								);
 
 								if (success) {

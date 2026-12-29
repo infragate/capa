@@ -515,12 +515,20 @@ export class MCPProxy {
 		// behavior that the original early-return guaranteed.
 		if (
 			serverDefinition.oauth2 &&
-			!this.oauth2Manager.isServerConnected(this.projectId, serverId)
+			!this.oauth2Manager.isServerConnected(
+				this.projectId,
+				serverId,
+				serverDefinition,
+			)
 		) {
 			this.logger.debug(
 				`Skipping HTTP client for ${serverId} (OAuth2 required, not connected)`,
 			);
-			throw new MCPOAuthDisconnectedError(serverId);
+			throw new MCPOAuthDisconnectedError(
+				serverId,
+				// Still signed in, but to another url or token endpoint.
+				!!this.db.getOAuthToken(this.projectId, serverId),
+			);
 		}
 
 		try {

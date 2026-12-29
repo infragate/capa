@@ -95,7 +95,7 @@ Each map value may be:
 | `fromCommand` | `{ fromCommand: "op read \"op://Vault/Item/credential\"" }` | Command stdout (trimmed), on demand |
 | `fromFile` | `{ fromFile: "./secrets/token" }` | File contents (UTF-8, trailing newline stripped). A relative path must stay inside the project (links included); use an absolute path for a file outside it |
 
-External sources are **not** stored in capa’s DB — they are fetched when an MCP client connects (or when `--passthrough` materializes native configs). A remote server that uses one needs approval in `capa install`, which shows the source and the URL it is sent to; changing either asks again. Prefer them when the org already mandates 1Password, Vault, aws-vault, etc.
+External sources are **not** stored in capa’s DB — they are fetched when an MCP client connects (or when `--passthrough` materializes native configs). A remote server that uses one needs approval in `capa install`, which shows the source and the URL it is sent to; changing either asks again. The same goes for a `${VarName}` in a remote server's `url` or `headers`. Prefer them when the org already mandates 1Password, Vault, aws-vault, etc.
 
 ```yaml
 servers:
