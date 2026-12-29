@@ -59,6 +59,22 @@ describe('cleanProject skill directories', () => {
     expect(result.skillDirsRemoved).toBe(1);
   });
 
+  it('never deletes a folder outside the skills dir through a crafted skill id', async () => {
+    mkdirSync(join(tempDir, '.cursor', 'skills'), { recursive: true });
+    mkdirSync(join(tempDir, 'src'));
+    writeFileSync(join(tempDir, 'src', 'index.ts'), 'mine', 'utf-8');
+    const capabilities: Capabilities = {
+      providers: ['cursor'],
+      skills: [{ id: '../../src', type: 'inline', def: { content: '# x' } }],
+      servers: [],
+      tools: [],
+    };
+    const db = new CapaDatabase(dbPath);
+    await cleanProject({ projectPath: tempDir, projectId: 'capa-clean-traversal', db, capabilities });
+    db.close();
+    expect(existsSync(join(tempDir, 'src', 'index.ts'))).toBe(true);
+  });
+
   it('keeps project skill sources under skills/ when no providers are on record (#324)', async () => {
     // After a passthrough install: no providers in capabilities or the DB.
     const write = (rel: string) => {

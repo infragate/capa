@@ -479,7 +479,7 @@
                                         "fromFile": {
                                           "type": "string",
                                           "minLength": 1,
-                                          "description": "Read the value from this file, relative to the project root, without its trailing newline."
+                                          "description": "Read the value from this file, without its trailing newline. A relative path must stay inside the project; use an absolute path for a file outside it."
                                         }
                                       },
                                       "required": [
@@ -610,7 +610,7 @@
                                         "fromFile": {
                                           "type": "string",
                                           "minLength": 1,
-                                          "description": "Read the value from this file, relative to the project root, without its trailing newline."
+                                          "description": "Read the value from this file, without its trailing newline. A relative path must stay inside the project; use an absolute path for a file outside it."
                                         }
                                       },
                                       "required": [

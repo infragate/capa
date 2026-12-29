@@ -57,6 +57,19 @@ export interface SurfaceSecretCommand {
   url?: string;
 }
 
+/**
+ * A local file or environment variable a remote (url, no cmd) server reads at
+ * connect time. Header values are sent to `url`; a new url needs approval again.
+ */
+export interface SurfaceSecretRead {
+  serverId: string;
+  kind: 'env' | 'headers';
+  key: string;
+  source: 'fromEnv' | 'fromFile';
+  from: string;
+  url?: string;
+}
+
 export interface ExecutableSurface {
   servers: SurfaceServer[];
   hooks: SurfaceHook[];
@@ -64,6 +77,7 @@ export interface ExecutableSurface {
   plugins: SurfacePlugin[];
   commandTools: SurfaceCommandTool[];
   secretCommands: SurfaceSecretCommand[];
+  secretReads: SurfaceSecretRead[];
 }
 
 function sortedRecord(
@@ -94,6 +108,22 @@ function collectFromCommandEntries(
   }
 }
 
+function collectSecretReads(
+  serverId: string,
+  kind: 'env' | 'headers',
+  record: Record<string, SecretValue> | undefined,
+  url?: string,
+): SurfaceSecretRead[] {
+  return Object.entries(record ?? {}).flatMap(([key, value]): SurfaceSecretRead[] => {
+    if (!value || typeof value !== 'object') return [];
+    const base = { serverId, kind, key };
+    const to = url ? { url } : {};
+    if ('fromEnv' in value) return [{ ...base, source: 'fromEnv', from: value.fromEnv, ...to }];
+    if ('fromFile' in value) return [{ ...base, source: 'fromFile', from: value.fromFile, ...to }];
+    return [];
+  });
+}
+
 /** A url to show: no credentials, query or fragment (the full url still keys approval). */
 function displayUrl(url: string): string {
   try {
@@ -107,6 +137,7 @@ function displayUrl(url: string): string {
 export function collectExecutableSurface(capabilities: Capabilities): ExecutableSurface {
   const servers: SurfaceServer[] = [];
   const secretCommands: SurfaceSecretCommand[] = [];
+  const secretReads: SurfaceSecretRead[] = [];
   for (const server of capabilities.servers ?? []) {
     collectFromCommandEntries(server.id, 'env', server.def?.env, secretCommands);
     // Only headers of a remote server are sent anywhere (cmd wins over url).
@@ -114,7 +145,14 @@ export function collectExecutableSurface(capabilities: Capabilities): Executable
     collectFromCommandEntries(server.id, 'headers', server.def?.headers, secretCommands, sentTo);
 
     const cmd = server.def?.cmd;
-    if (!cmd) continue;
+    if (!cmd) {
+      // A stdio server's sources are part of its own entry (env) or unused (headers).
+      secretReads.push(
+        ...collectSecretReads(server.id, 'env', server.def?.env),
+        ...collectSecretReads(server.id, 'headers', server.def?.headers, sentTo),
+      );
+      continue;
+    }
     const entry: SurfaceServer = {
       id: server.id,
       cmd,
@@ -126,13 +164,15 @@ export function collectExecutableSurface(capabilities: Capabilities): Executable
     servers.push(entry);
   }
   servers.sort((a, b) => a.id.localeCompare(b.id));
-  secretCommands.sort((a, b) => {
-    const byServer = a.serverId.localeCompare(b.serverId);
-    if (byServer !== 0) return byServer;
-    const byKind = a.kind.localeCompare(b.kind);
-    if (byKind !== 0) return byKind;
-    return a.key.localeCompare(b.key);
-  });
+  const bySecret = (
+    a: { serverId: string; kind: string; key: string },
+    b: { serverId: string; kind: string; key: string },
+  ) =>
+    a.serverId.localeCompare(b.serverId) ||
+    a.kind.localeCompare(b.kind) ||
+    a.key.localeCompare(b.key);
+  secretCommands.sort(bySecret);
+  secretReads.sort(bySecret);
 
   const hooks: SurfaceHook[] = [];
   for (const hook of (capabilities.hooks ?? []) as Hook[]) {
@@ -181,11 +221,14 @@ export function collectExecutableSurface(capabilities: Capabilities): Executable
   }
   commandTools.sort((a, b) => a.id.localeCompare(b.id));
 
-  return { servers, hooks, formatters, plugins, commandTools, secretCommands };
+  return { servers, hooks, formatters, plugins, commandTools, secretCommands, secretReads };
 }
 
 export function fingerprintExecutableSurface(surface: ExecutableSurface): string {
-  return createHash('sha256').update(JSON.stringify(surface)).digest('hex');
+  // Left out when empty so fingerprints stored before secretReads existed still match.
+  const { secretReads, ...rest } = surface;
+  const payload = secretReads.length > 0 ? surface : rest;
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 
 export function formatExecutableSurface(surface: ExecutableSurface): string {
@@ -196,10 +239,11 @@ export function formatExecutableSurface(surface: ExecutableSurface): string {
     surface.formatters.length > 0 ||
     surface.plugins.length > 0 ||
     surface.commandTools.length > 0 ||
-    surface.secretCommands.length > 0;
+    surface.secretCommands.length > 0 ||
+    surface.secretReads.length > 0;
 
   if (!hasAnything) {
-    return '(no executable MCP servers, hooks, formatters, plugins, or secret commands)';
+    return '(no executable MCP servers, hooks, formatters, plugins, or secret sources)';
   }
 
   if (surface.servers.length > 0) {
@@ -213,6 +257,13 @@ export function formatExecutableSurface(surface: ExecutableSurface): string {
     lines.push('MCP secret commands (fromCommand):');
     for (const entry of surface.secretCommands) {
       lines.push(`  - ${entry.serverId} ${entry.kind}.${entry.key}: ${entry.command}${entry.url ? ` (sent to ${displayUrl(entry.url)})` : ''}`);
+    }
+  }
+  if (surface.secretReads.length > 0) {
+    lines.push('MCP secrets read from this machine:');
+    for (const entry of surface.secretReads) {
+      const what = entry.source === 'fromFile' ? 'file' : 'environment variable';
+      lines.push(`  - ${entry.serverId} ${entry.kind}.${entry.key}: ${what} ${entry.from}${entry.url ? ` (sent to ${displayUrl(entry.url)})` : ''}`);
     }
   }
   if (surface.hooks.length > 0) {
@@ -347,7 +398,7 @@ export function isSurfaceEmpty(surface: ExecutableSurface): boolean {
 }
 
 function emptySurface(): ExecutableSurface {
-  return { servers: [], hooks: [], formatters: [], plugins: [], commandTools: [], secretCommands: [] };
+  return { servers: [], hooks: [], formatters: [], plugins: [], commandTools: [], secretCommands: [], secretReads: [] };
 }
 
 /**
@@ -361,6 +412,7 @@ export function trustServersIfConfirmed(projectId: string, capabilities: Capabil
   const blocked = new Set([
     ...pending.servers.map((s) => s.id),
     ...pending.secretCommands.map((s) => s.serverId),
+    ...pending.secretReads.map((s) => s.serverId),
   ]);
   trustStdioServers(
     projectId,
