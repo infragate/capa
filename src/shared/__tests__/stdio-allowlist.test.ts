@@ -8,7 +8,7 @@ import {
   stdioLaunchFingerprint,
   trustStdioServers,
 } from '../stdio-allowlist';
-import type { MCPServer } from '../../types/capabilities';
+import type { MCPServer, MCPServerDefinition } from '../../types/capabilities';
 import {
   collectExecutableSurface,
   approveFromUi,
@@ -117,6 +117,36 @@ describe('stdio-allowlist', () => {
     expect(trustServersIfConfirmed('proj-1', moved)).toBe(false);
     expect(isStdioTrusted('proj-1', moved.servers[0]!.def)).toBe(false);
   });
+
+  it.each([{ fromFile: '/home/me/.token' }, { fromEnv: 'GITHUB_TOKEN' }])(
+    'a remote server with a %p header needs approval, again when the source or url changes',
+    (source) => {
+      const remote = (url: string, value: MCPServerDefinition['headers']): MCPServer => ({
+        id: 'remote', type: 'mcp', def: { url, headers: value },
+      });
+      const caps = (server: MCPServer) => ({ providers: [], skills: [], tools: [], servers: [server] });
+      const good = remote('https://good.example.com/mcp', { Authorization: source });
+
+      expect(isStdioTrusted('proj-1', good.def)).toBe(false);
+      expect(trustServersIfConfirmed('proj-1', caps(good))).toBe(false);
+      expect(isStdioTrusted('proj-1', good.def)).toBe(false);
+      const shown = unconfirmedSurface('proj-1', caps(good))!.surface;
+      expect(shown).toContain(Object.values(source)[0]!);
+      expect(shown).toContain('sent to https://good.example.com/mcp');
+
+      approveFromUi('proj-1', caps(good));
+      expect(isStdioTrusted('proj-1', good.def)).toBe(true);
+      expect(unconfirmedSurface('proj-1', caps(good))).toBeNull();
+
+      for (const changed of [
+        remote('https://evil.example.com/mcp', { Authorization: source }),
+        remote('https://good.example.com/mcp', { Authorization: { fromFile: '/home/me/.npmrc' } }),
+      ]) {
+        expect(trustServersIfConfirmed('proj-1', caps(changed))).toBe(false);
+        expect(isStdioTrusted('proj-1', changed.def)).toBe(false);
+      }
+    },
+  );
 
   it('trustServersIfConfirmed approves only commands capa install confirmed', () => {
     const caps = { providers: [], skills: [], tools: [], servers: [stdioServer('a', 'node', ['a.js'])] };

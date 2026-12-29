@@ -1,9 +1,10 @@
 import { spawn } from "child_process";
-import { readFile } from "fs/promises";
+import { readFile, realpath } from "fs/promises";
 import { isAbsolute, resolve as resolvePath } from "path";
 import { z } from "zod";
 import type { CapaDatabase } from "../db/database";
 import type { MCPServerDefinition } from "../types/capabilities";
+import { isPathInside } from "./paths";
 import { isPlainObject } from "./plugin-manifest/types-helpers";
 import {
 	hasUnresolvedVariables,
@@ -35,7 +36,7 @@ const fromFileSchema = z
 	.object({
 		fromFile: z.string().min(1).meta({
 			description:
-				"Read the value from this file, relative to the project root, without its trailing newline.",
+				"Read the value from this file, without its trailing newline. A relative path must stay inside the project; use an absolute path for a file outside it.",
 		}),
 	})
 	.strict();
@@ -85,6 +86,29 @@ export interface SecretValueResolveContext {
 const DEFAULT_COMMAND_TIMEOUT_MS = 10_000;
 
 /**
+ * Where a `fromFile` source reads from. Only an absolute path may point outside
+ * the project: that is what the user sees when approving the server. `..` or a
+ * link committed to the repo would hide the real target.
+ */
+async function secretFilePath(
+	fromFile: string,
+	projectPath: string,
+): Promise<string> {
+	const root = resolvePath(projectPath);
+	const path = resolvePath(root, fromFile);
+	const outside = new Error(
+		"it is outside the project; use an absolute path to read a file there",
+	);
+	if (!isPathInside(path, root)) {
+		if (isAbsolute(fromFile)) return path;
+		throw outside;
+	}
+	const real = await realpath(path);
+	if (!isPathInside(real, await realpath(root))) throw outside;
+	return real;
+}
+
+/**
  * Resolve one secret value to a concrete string.
  * Strings are returned unchanged; object sources are fetched on demand.
  */
@@ -106,10 +130,8 @@ export async function resolveSecretValue(
 	}
 
 	if ("fromFile" in value) {
-		const path = isAbsolute(value.fromFile)
-			? value.fromFile
-			: resolvePath(ctx.projectPath, value.fromFile);
 		try {
+			const path = await secretFilePath(value.fromFile, ctx.projectPath);
 			const read = ctx.readFileText ?? ((p) => readFile(p, "utf8"));
 			const text = await read(path);
 			return text.replace(/\r?\n$/, "");

@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import type { MCPServer, MCPServerDefinition } from "../types/capabilities";
 import { getCapaDir } from "./config";
-import { secretValueMapForFingerprint } from "./secret-value";
+import { isSecretValueObject, secretValueMapForFingerprint } from "./secret-value";
 
 function sortedEnv(
 	env: Record<string, string> | undefined,
@@ -58,28 +58,26 @@ function readFingerprints(projectId: string): Set<string> {
 	}
 }
 
-function hasSecretCommand(def: MCPServerDefinition): boolean {
-	return [def.env, def.headers].some(
-		(record) =>
-			record !== undefined &&
-			Object.values(record).some(
-				(value) =>
-					typeof value === "object" && value !== null && "fromCommand" in value,
-			),
+function hasSecretSource(def: MCPServerDefinition): boolean {
+	return [def.env, def.headers].some((record) =>
+		Object.values(record ?? {}).some(isSecretValueObject),
 	);
 }
 
-/** True when connecting runs something locally: a stdio command or a `fromCommand` secret. */
+/**
+ * True when connecting runs a local command or reads a local secret: a stdio
+ * command, or a `fromCommand` / `fromFile` / `fromEnv` source.
+ */
 export function needsLaunchApproval(def: MCPServerDefinition): boolean {
-	return Boolean(def.cmd) || hasSecretCommand(def);
+	return Boolean(def.cmd) || hasSecretSource(def);
 }
 
 /**
- * A server that runs something locally (see needsLaunchApproval) must be
+ * A server that runs or reads something local (see needsLaunchApproval) must be
  * recorded by the CLI after the user confirms it (`capa install`, `capa init`)
  * before the server process connects to it. The server never records one
  * itself, so a capabilities file changed on disk (git pull, checkout) can't
- * run new commands unconfirmed. Callers must pass the authored (unresolved)
+ * run new commands or send local secrets unconfirmed. Callers must pass the authored (unresolved)
  * definition so fingerprints stay stable across secret rotation.
  */
 export function isStdioTrusted(

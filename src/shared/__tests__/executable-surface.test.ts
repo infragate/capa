@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import { createHash } from 'crypto';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -104,6 +105,16 @@ describe('executable-surface', () => {
       },
     ]);
     expect(formatExecutableSurface(surface)).toContain('op read token');
+  });
+
+  it('keeps the fingerprint stored before secretReads existed when there are none', () => {
+    const { secretReads, ...before } = collectExecutableSurface(
+      caps({ servers: [{ id: 'a', type: 'mcp', def: { cmd: 'node', args: ['a.js'] } }] }),
+    );
+    expect(secretReads).toEqual([]);
+    expect(fingerprintExecutableSurface({ ...before, secretReads })).toBe(
+      createHash('sha256').update(JSON.stringify(before)).digest('hex'),
+    );
   });
 
   it('shows where a header secret goes without credentials, and never for env or cmd servers', () => {

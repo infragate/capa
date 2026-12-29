@@ -35,7 +35,7 @@ export async function confirmInstallExecution(opts: {
     return 'proceed';
   }
 
-  info('New commands this install will run:');
+  info('New commands this install will run, and secrets it will read:');
   for (const line of formatExecutableSurface(pending).split('\n')) {
     info(line);
   }
@@ -48,7 +48,7 @@ export async function confirmInstallExecution(opts: {
   let ok: boolean;
   try {
     ok = await prompt.confirm(
-      'Proceed with capa install? This will execute the commands above.',
+      'Proceed with capa install? This will run the commands and use the secrets above.',
       true,
     );
   } catch {

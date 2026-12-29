@@ -33,6 +33,7 @@ import { cleanHooks } from '../utils/hooks';
 import { stopWrapSessionsForProject } from '../utils/wrap/sessions';
 import { pruneWorkspacesForProject } from '../utils/wrap/workspace';
 import { getProjectPluginDataDir } from '../../shared/plugin-paths';
+import { isSafeCapabilityId } from '../../shared/safe-id';
 
 export interface CleanProjectOptions {
   projectPath: string;
@@ -212,7 +213,7 @@ export async function cleanProject(opts: CleanProjectOptions): Promise<CleanProj
   const wrapOnlyManagedArtifacts =
     managedFiles.length > 0 && realManagedFiles.length === 0;
 
-  const skillIds = (capabilities?.skills ?? []).map((s) => s.id);
+  const skillIds = (capabilities?.skills ?? []).map((s) => s.id).filter(isSafeCapabilityId);
   const localSkillSources = (capabilities?.skills ?? [])
     .filter((s) => s.type === 'local' && typeof s.def?.path === 'string')
     .map((s) => resolve(projectPath, s.def.path as string));
