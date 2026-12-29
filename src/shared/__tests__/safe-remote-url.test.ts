@@ -90,6 +90,22 @@ describe('safe-remote-url', () => {
       ]);
     });
 
+    it('drops credentials when a redirect changes origin, keeps them otherwise', async () => {
+      const seen: (string | null)[] = [];
+      const targets = ['https://a.example/2', 'https://b.example/3'];
+      await fetchCheckingRedirects(
+        'https://a.example/1',
+        { method: 'POST', headers: { Authorization: 'Bearer x' }, body: '{}' },
+        async () => {},
+        async (_url, init) => {
+          seen.push(new Headers(init.headers).get('authorization'));
+          const location = targets.shift();
+          return location ? new Response(null, { status: 307, headers: { location } }) : new Response('ok');
+        },
+      );
+      expect(seen).toEqual(['Bearer x', 'Bearer x', null]);
+    });
+
     it('lets a configured private URL redirect only within its origin or to public https', async () => {
       const check = sameOriginOrPublicHttps('http://10.0.0.5/token');
       await expect(check('http://10.0.0.5/other')).resolves.toBeUndefined();

@@ -2,10 +2,12 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import type { CapaDatabase } from "../db/database";
 import { logger } from "../shared/logger";
+import { fetchCheckingRedirects } from "../shared/safe-remote-url";
 import { shouldSkipTlsVerify } from "../shared/tls-skip-verify";
 import type { MCPServerDefinition } from "../types/capabilities";
 import type { OAuth2Config } from "../types/oauth";
 import { MCPSessionExpiredError } from "./mcp-proxy-errors";
+import { discoveryUrlCheck } from "./oauth-discovery";
 import type { OAuth2Manager } from "./oauth-manager";
 
 /**
@@ -69,6 +71,16 @@ export class HttpMCPTransport implements Transport {
 		this.logger.debug(`Started for ${this.url}`);
 	}
 
+	/** POST to the server; a redirect off its origin follows the same policy as OAuth discovery. */
+	private post(init: RequestInit): Promise<Response> {
+		const origin = new URL(this.url).origin;
+		return fetchCheckingRedirects(this.url, init, async (url) => {
+			if (new URL(url).origin !== origin) {
+				await (await discoveryUrlCheck(this.url))(url);
+			}
+		});
+	}
+
 	async send(message: JSONRPCMessage): Promise<void> {
 		try {
 			this.logger.debug(`Sending message: ${JSON.stringify(message)}`);
@@ -101,7 +113,7 @@ export class HttpMCPTransport implements Transport {
 				? ({ tls: { rejectUnauthorized: false } } as object)
 				: {};
 
-			const response = await fetch(this.url, {
+			const response = await this.post({
 				method: "POST",
 				headers,
 				body: JSON.stringify(message),
@@ -125,7 +137,7 @@ export class HttpMCPTransport implements Transport {
 					);
 					if (newToken) {
 						headers["Authorization"] = `Bearer ${newToken}`;
-						const retryResponse = await fetch(this.url, {
+						const retryResponse = await this.post({
 							method: "POST",
 							headers,
 							body: JSON.stringify(message),

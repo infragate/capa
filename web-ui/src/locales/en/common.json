@@ -47,8 +47,8 @@
     "disconnected": "Disconnected from {{name}}"
   },
   "surface": {
-    "title": "This change runs new commands",
-    "description": "Saving it lets capa run the commands below in this project (MCP servers, hooks, command tools, plugins). Check them before you confirm.",
+    "title": "This change runs commands or uses secrets",
+    "description": "Saving it lets capa run the commands below in this project (MCP servers, hooks, command tools, plugins) and send the listed secrets to the servers shown. Check them before you confirm.",
     "cancel": "Don't save",
     "confirm": "Save and run"
   }

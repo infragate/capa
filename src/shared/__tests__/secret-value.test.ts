@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import type { CapaDatabase } from "../../db/database";
@@ -81,6 +81,24 @@ describe("resolveSecretValue", () => {
 			{ projectPath: dir },
 		);
 		expect(value).toBe("file-secret");
+	});
+
+	it("reads outside the project only through an absolute path", async () => {
+		const project = join(dir, "project");
+		mkdirSync(project);
+		writeFileSync(join(dir, "outside.txt"), "outside-secret\n");
+		const read = (fromFile: string) =>
+			resolveSecretValue({ fromFile }, { projectPath: project });
+
+		expect(await read(join(dir, "outside.txt"))).toBe("outside-secret");
+		await expect(read("../outside.txt")).rejects.toThrow("outside the project");
+
+		// A linked folder in the repo would hide the real target from the approval.
+		symlinkSync(dir, join(project, "link"), "junction");
+		await expect(read("link/outside.txt")).rejects.toThrow("outside the project");
+		await expect(read(join(project, "link", "outside.txt"))).rejects.toThrow(
+			"outside the project",
+		);
 	});
 
 	it("resolves fromCommand via override", async () => {
