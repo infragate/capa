@@ -150,6 +150,9 @@ export interface OAuthTokenRow {
   token_type: string | null;
   expires_at: number | null;
   scope: string | null;
+  /** SHA-256 of the server url / token endpoint the token may be sent to. */
+  server_url_hash: string | null;
+  token_endpoint_hash: string | null;
   created_at: number;
   updated_at: number;
 }

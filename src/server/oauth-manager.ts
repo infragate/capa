@@ -16,6 +16,7 @@ import {
 	disconnect,
 	getAccessToken,
 	isServerConnected,
+	type OAuthServerDef,
 	refreshAccessToken,
 } from "./oauth-token-store";
 
@@ -102,13 +103,13 @@ export class OAuth2Manager {
 	async refreshAccessToken(
 		projectId: string,
 		serverId: string,
-		oauth2Config: OAuth2Config,
+		def: OAuthServerDef,
 	): Promise<boolean> {
 		return refreshAccessToken(
 			this.db,
 			projectId,
 			serverId,
-			oauth2Config,
+			def,
 			this.log,
 		);
 	}
@@ -119,16 +120,20 @@ export class OAuth2Manager {
 	async getAccessToken(
 		projectId: string,
 		serverId: string,
-		oauth2Config: OAuth2Config,
+		def: OAuthServerDef,
 	): Promise<string | null> {
-		return getAccessToken(this.db, projectId, serverId, oauth2Config, this.log);
+		return getAccessToken(this.db, projectId, serverId, def, this.log);
 	}
 
 	/**
 	 * Check if a server has valid OAuth2 credentials
 	 */
-	isServerConnected(projectId: string, serverId: string): boolean {
-		return isServerConnected(this.db, projectId, serverId);
+	isServerConnected(
+		projectId: string,
+		serverId: string,
+		def: OAuthServerDef,
+	): boolean {
+		return isServerConnected(this.db, projectId, serverId, def);
 	}
 
 	/**

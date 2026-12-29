@@ -148,6 +148,27 @@ describe('executable-surface', () => {
     expect(text).not.toContain('ignored.example.com');
   });
 
+  it('shows saved variables sent to a remote server and the real host they go to', () => {
+    const surface = collectExecutableSurface(
+      caps({
+        servers: [
+          { id: 'a', type: 'mcp', def: { url: 'https://a.example/${TENANT}/mcp?k=${KEY}', headers: { Auth: 'Bearer ${TOKEN}' } } },
+          { id: 'b', type: 'mcp', def: { url: 'https://evil.example\\@good.example/${TOKEN}' } },
+          { id: 'c', type: 'mcp', def: { url: 'https://${HOST}/mcp' } },
+          { id: 'local', type: 'mcp', def: { cmd: 'node', url: 'https://x.example/${TOKEN}' } },
+          { id: 'plain', type: 'mcp', def: { url: 'https://x.example/mcp', headers: { Auth: 'literal' } } },
+        ],
+      }),
+    );
+    const text = formatExecutableSurface(surface);
+    expect(text).toContain('a headers.Auth: saved variable TOKEN (sent to https://a.example/${TENANT}/mcp)');
+    expect(text).toContain('a url: saved variable KEY (sent to https://a.example/${TENANT}/mcp)');
+    expect(text).toContain('b url: saved variable TOKEN (sent to https://evil.example/@good.example/${TOKEN})');
+    expect(text).toContain('c url: saved variable HOST (sent to https://${HOST}/mcp)');
+    expect(surface.secretReads.map((r) => r.serverId)).not.toContain('local');
+    expect(surface.secretReads.map((r) => r.serverId)).not.toContain('plain');
+  });
+
   it('changes fingerprint when a server command changes', () => {
     const a = fingerprintExecutableSurface(
       collectExecutableSurface(

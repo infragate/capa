@@ -196,7 +196,7 @@ export async function handleGetProject(
 						servers: capabilities.servers.map((s) => {
 							const requiresOAuth = !!s.def?.oauth2;
 							const isConnected = requiresOAuth
-								? deps.oauth2Manager.isServerConnected(projectId, s.id)
+								? deps.oauth2Manager.isServerConnected(projectId, s.id, s.def)
 								: null;
 							const enabled = deps.mcpServerState.isEnabled(projectId, s.id);
 							const authorizationEndpoint = s.def?.oauth2

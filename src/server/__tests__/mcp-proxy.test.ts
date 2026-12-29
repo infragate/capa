@@ -17,6 +17,7 @@ function trustStdio(projectId: string, def: MCPServerDefinition): void {
 function makeMockDb(): CapaDatabase {
   return {
     getVariable: () => 'resolved-value',
+    getOAuthToken: () => null,
   } as unknown as CapaDatabase;
 }
 

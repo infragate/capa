@@ -5,7 +5,6 @@ import { logger } from "../shared/logger";
 import { fetchCheckingRedirects } from "../shared/safe-remote-url";
 import { shouldSkipTlsVerify } from "../shared/tls-skip-verify";
 import type { MCPServerDefinition } from "../types/capabilities";
-import type { OAuth2Config } from "../types/oauth";
 import { MCPSessionExpiredError } from "./mcp-proxy-errors";
 import { discoveryUrlCheck } from "./oauth-discovery";
 import type { OAuth2Manager } from "./oauth-manager";
@@ -102,7 +101,7 @@ export class HttpMCPTransport implements Transport {
 				const accessToken = await this.oauth2Manager.getAccessToken(
 					this.projectId,
 					this.serverId,
-					this.serverDefinition.oauth2 as OAuth2Config,
+					this.serverDefinition,
 				);
 				if (accessToken) {
 					headers["Authorization"] = `Bearer ${accessToken}`;
@@ -126,14 +125,14 @@ export class HttpMCPTransport implements Transport {
 				const refreshed = await this.oauth2Manager.refreshAccessToken(
 					this.projectId,
 					this.serverId,
-					this.serverDefinition.oauth2 as OAuth2Config,
+					this.serverDefinition,
 				);
 
 				if (refreshed) {
 					const newToken = await this.oauth2Manager.getAccessToken(
 						this.projectId,
 						this.serverId,
-						this.serverDefinition.oauth2 as OAuth2Config,
+						this.serverDefinition,
 					);
 					if (newToken) {
 						headers["Authorization"] = `Bearer ${newToken}`;

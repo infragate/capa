@@ -1,7 +1,9 @@
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { resolve } from 'path';
 import { detectCapabilitiesFile, generateProjectId } from '../../shared/paths';
 import { parseCapabilitiesFile } from '../../shared/capabilities';
+import { getDatabasePath, loadSettings } from '../../shared/config';
+import { CapaDatabase } from '../../db/database';
 import { ensureServer } from '../utils/server-manager';
 import { VERSION } from '../../version';
 import { withProjectLock } from '../../shared/project-lock';
@@ -166,6 +168,11 @@ async function installCommandBody(opts: {
   const projectId = generateProjectId(idPath);
 
   try {
+    // Opening the database carries over approvals from older versions, which
+    // the confirmation below reads.
+    const dbPath = getDatabasePath(await loadSettings());
+    if (existsSync(dbPath)) new CapaDatabase(dbPath).close();
+
     const decision = await confirmInstallExecution({
       projectId,
       capabilities,

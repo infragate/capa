@@ -141,7 +141,11 @@ export async function syncServerOAuth2Requirement(
 			JSON.stringify(existingOAuth) !== JSON.stringify(merged);
 		server.def.oauth2 = merged;
 
-		const isConnected = oauth2Manager.isServerConnected(projectId, server.id);
+		const isConnected = oauth2Manager.isServerConnected(
+			projectId,
+			server.id,
+			server.def,
+		);
 		// Token row presence is the source of truth for "authenticated" in the UI.
 		// Refresh may fail transiently without invalidating stored credentials.
 
@@ -159,7 +163,11 @@ export async function syncServerOAuth2Requirement(
 	if (detected.status === OAuth2DetectionStatus.INCONCLUSIVE) {
 		// Unreachable / timed out / ambiguous probe — keep oauth2 + tokens.
 		if (!existingOAuth) return { changed: false, entry: null };
-		const isConnected = oauth2Manager.isServerConnected(projectId, server.id);
+		const isConnected = oauth2Manager.isServerConnected(
+			projectId,
+			server.id,
+			server.def,
+		);
 		return {
 			changed: false,
 			entry: {
