@@ -22,9 +22,10 @@ import { type ManagedHookRow, ManagedHooksRepo } from "./managed-hooks";
 import { ManagedInstructionTargetsRepo } from "./managed-instruction-targets";
 import { MCPSubprocessesRepo } from "./mcp-subprocesses";
 import { OAuthFlowStateRepo } from "./oauth-flow-state";
-import { OAuthTokensRepo } from "./oauth-tokens";
+import { OAuthTokensRepo, type OAuthTokenTarget } from "./oauth-tokens";
 import { ProjectsRepo } from "./projects";
 import { RegistriesRepo, type RegistryUpsertInput } from "./registries";
+import { recordSecretTargets } from "./migrate-secret-targets";
 import { migrateSecretsAtRest } from "./migrate-secrets";
 import { initSchema } from "./schema";
 import { SessionsRepo } from "./sessions";
@@ -95,6 +96,15 @@ export class CapaDatabase {
 		this.subAgents = new SubAgentsRepo(this.db);
 		this.mcpSubprocesses = new MCPSubprocessesRepo(this.db);
 		this.registries = new RegistriesRepo(this.db);
+
+		// Once per database: later runs would accept whatever is configured by then.
+		const { user_version } = this.db.query("PRAGMA user_version").get() as {
+			user_version: number;
+		};
+		if (user_version < 1) {
+			recordSecretTargets(this);
+			this.db.run("PRAGMA user_version = 1");
+		}
 	}
 
 	// Project operations
@@ -312,9 +322,14 @@ export class CapaDatabase {
 			token_type?: string;
 			expires_at?: number;
 			scope?: string;
+			target?: OAuthTokenTarget;
 		},
 	): void {
 		return this.oauthTokens.set(projectId, serverId, tokenData);
+	}
+
+	setMissingOAuthTokenTarget(id: number, target: OAuthTokenTarget): void {
+		return this.oauthTokens.setMissingTarget(id, target);
 	}
 
 	deleteOAuthToken(projectId: string, serverId: string): void {

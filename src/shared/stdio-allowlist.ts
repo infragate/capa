@@ -4,6 +4,7 @@ import { join } from "path";
 import type { MCPServer, MCPServerDefinition } from "../types/capabilities";
 import { getCapaDir } from "./config";
 import { isSecretValueObject, secretValueMapForFingerprint } from "./secret-value";
+import { hasUnresolvedVariables } from "./variable-resolver";
 
 function sortedEnv(
 	env: Record<string, string> | undefined,
@@ -64,12 +65,18 @@ function hasSecretSource(def: MCPServerDefinition): boolean {
 	);
 }
 
+/** A remote (url, no cmd) server that gets saved `${Var}` values, in its url or a header. */
+function sendsVariables(def: MCPServerDefinition): boolean {
+	return !def.cmd && Boolean(def.url) && hasUnresolvedVariables([def.url, def.headers]);
+}
+
 /**
- * True when connecting runs a local command or reads a local secret: a stdio
- * command, or a `fromCommand` / `fromFile` / `fromEnv` source.
+ * True when connecting runs a local command or uses a local secret: a stdio
+ * command, a `fromCommand` / `fromFile` / `fromEnv` source, or a saved
+ * `${Var}` sent to a remote server.
  */
 export function needsLaunchApproval(def: MCPServerDefinition): boolean {
-	return Boolean(def.cmd) || hasSecretSource(def);
+	return Boolean(def.cmd) || hasSecretSource(def) || sendsVariables(def);
 }
 
 /**

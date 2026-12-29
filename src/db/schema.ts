@@ -99,6 +99,8 @@ export function initSchema(db: Database): void {
         UNIQUE(project_id, server_id)
       )
     `);
+	ensureColumn(db, "oauth_tokens", "server_url_hash", "TEXT");
+	ensureColumn(db, "oauth_tokens", "token_endpoint_hash", "TEXT");
 
 	db.run(`
       CREATE TABLE IF NOT EXISTS oauth_flow_state (

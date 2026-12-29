@@ -18,6 +18,12 @@ function decryptTokenRow(row: OAuthTokenRow | null): OAuthTokenRow | null {
 	};
 }
 
+/** Hashes of the server url and token endpoint a token may be sent to. */
+export type OAuthTokenTarget = Pick<
+	OAuthTokenRow,
+	"server_url_hash" | "token_endpoint_hash"
+>;
+
 export class OAuthTokensRepo {
 	constructor(private db: Database) {}
 
@@ -40,6 +46,8 @@ export class OAuthTokensRepo {
 			token_type?: string;
 			expires_at?: number;
 			scope?: string;
+			/** Left out on refresh: the token keeps the target it was issued for. */
+			target?: OAuthTokenTarget;
 		},
 	): void {
 		const now = Date.now();
@@ -48,15 +56,17 @@ export class OAuthTokensRepo {
 			? encryptSecret(tokenData.refresh_token)
 			: null;
 		this.db.run(
-			`INSERT INTO oauth_tokens (project_id, server_id, access_token, refresh_token, token_type, expires_at, scope, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`INSERT INTO oauth_tokens (project_id, server_id, access_token, refresh_token, token_type, expires_at, scope, created_at, updated_at, server_url_hash, token_endpoint_hash)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(project_id, server_id) DO UPDATE SET
          access_token = ?,
          refresh_token = ?,
          token_type = ?,
          expires_at = ?,
          scope = ?,
-         updated_at = ?`,
+         updated_at = ?,
+         server_url_hash = COALESCE(excluded.server_url_hash, server_url_hash),
+         token_endpoint_hash = COALESCE(excluded.token_endpoint_hash, token_endpoint_hash)`,
 			[
 				projectId,
 				serverId,
@@ -67,6 +77,8 @@ export class OAuthTokensRepo {
 				tokenData.scope || null,
 				now,
 				now,
+				tokenData.target?.server_url_hash ?? null,
+				tokenData.target?.token_endpoint_hash ?? null,
 				access,
 				refresh,
 				tokenData.token_type || "Bearer",
@@ -74,6 +86,14 @@ export class OAuthTokensRepo {
 				tokenData.scope || null,
 				now,
 			],
+		);
+	}
+
+	/** Set the target of a token stored before targets were recorded. */
+	setMissingTarget(id: number, target: OAuthTokenTarget): void {
+		this.db.run(
+			"UPDATE oauth_tokens SET server_url_hash = ?, token_endpoint_hash = ? WHERE id = ? AND server_url_hash IS NULL",
+			[target.server_url_hash, target.token_endpoint_hash, id],
 		);
 	}
 

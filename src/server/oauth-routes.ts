@@ -272,6 +272,7 @@ export async function handleGetOAuth2Servers(
 				const isConnected = deps.oauth2Manager.isServerConnected(
 					projectId,
 					s.id,
+					s.def,
 				);
 				let expiresAt: number | undefined;
 

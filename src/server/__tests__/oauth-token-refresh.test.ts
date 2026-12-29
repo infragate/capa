@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 import { CapaDatabase } from "../../db/database";
+import { oauthTokenTarget } from "../../shared/oauth-token-target";
 import { resetSecretCryptoForTests } from "../../shared/secret-crypto";
 import {
 	parseOAuthTokenExchangeResponse,
@@ -38,6 +39,8 @@ describe("parseOAuthTokenExchangeResponse", () => {
 	});
 });
 
+const serverDef = (oauth2: object) => ({ url: "https://example.com/mcp", oauth2 });
+
 describe("refreshAccessToken", () => {
 	let db: CapaDatabase;
 	let tempDir: string;
@@ -55,6 +58,7 @@ describe("refreshAccessToken", () => {
 			refresh_token: "old-refresh",
 			token_type: "Bearer",
 			expires_at: Date.now() - 60_000,
+			target: oauthTokenTarget(db, "p1", serverDef({ tokenEndpoint: "https://example.com/token" })),
 		});
 	});
 
@@ -74,12 +78,12 @@ describe("refreshAccessToken", () => {
 				headers: { "Content-Type": "application/json" },
 			})) as unknown as typeof fetch;
 
-		const ok = await refreshAccessToken(db, "p1", "mcp-server", {
+		const ok = await refreshAccessToken(db, "p1", "mcp-server", serverDef({
 			authorizationEndpoint: "https://example.com/authorize",
 			tokenEndpoint: "https://example.com/token",
 			resourceServer: "https://example.com",
 			clientId: "test-app-id",
-		});
+		}));
 
 		expect(ok).toBe(false);
 		expect(db.getOAuthToken("p1", "mcp-server")?.refresh_token).toBe(
@@ -94,12 +98,12 @@ describe("refreshAccessToken", () => {
 				headers: { "Content-Type": "text/plain" },
 			})) as unknown as typeof fetch;
 
-		const ok = await refreshAccessToken(db, "p1", "mcp-server", {
+		const ok = await refreshAccessToken(db, "p1", "mcp-server", serverDef({
 			authorizationEndpoint: "https://example.com/authorize",
 			tokenEndpoint: "https://example.com/token",
 			resourceServer: "https://example.com",
 			clientId: "test-app-id",
-		});
+		}));
 
 		expect(ok).toBe(false);
 		expect(db.getOAuthToken("p1", "mcp-server")?.refresh_token).toBe(
@@ -114,12 +118,12 @@ describe("refreshAccessToken", () => {
 				headers: { "Content-Type": "application/json" },
 			})) as unknown as typeof fetch;
 
-		const ok = await refreshAccessToken(db, "p1", "mcp-server", {
+		const ok = await refreshAccessToken(db, "p1", "mcp-server", serverDef({
 			authorizationEndpoint: "https://example.com/authorize",
 			tokenEndpoint: "https://example.com/token",
 			resourceServer: "https://example.com",
 			clientId: "test-app-id",
-		});
+		}));
 
 		expect(ok).toBe(false);
 		expect(db.getOAuthToken("p1", "mcp-server")).toBeNull();
@@ -132,12 +136,12 @@ describe("refreshAccessToken", () => {
 				headers: { "Content-Type": "application/json" },
 			})) as unknown as typeof fetch;
 
-		const ok = await refreshAccessToken(db, "p1", "mcp-server", {
+		const ok = await refreshAccessToken(db, "p1", "mcp-server", serverDef({
 			authorizationEndpoint: "https://example.com/authorize",
 			tokenEndpoint: "https://example.com/token",
 			resourceServer: "https://example.com",
 			clientId: "test-app-id",
-		});
+		}));
 
 		expect(ok).toBe(false);
 		expect(db.getOAuthToken("p1", "mcp-server")).toBeNull();
@@ -157,12 +161,12 @@ describe("refreshAccessToken", () => {
 			);
 		}) as unknown as typeof fetch;
 
-		const ok = await refreshAccessToken(db, "p1", "mcp-server", {
+		const ok = await refreshAccessToken(db, "p1", "mcp-server", serverDef({
 			authorizationEndpoint: "https://example.com/authorize",
 			tokenEndpoint: "https://example.com/token",
 			resourceServer: "https://example.com",
 			clientId: "test-app-id",
-		});
+		}));
 
 		expect(ok).toBe(true);
 		expect(new URLSearchParams(body).get("client_id")).toBe("test-app-id");
@@ -182,12 +186,12 @@ describe("refreshAccessToken", () => {
 			);
 		}) as unknown as typeof fetch;
 
-		const ok = await refreshAccessToken(db, "p1", "mcp-server", {
+		const ok = await refreshAccessToken(db, "p1", "mcp-server", serverDef({
 			authorizationEndpoint: "https://example.com/authorize",
 			tokenEndpoint: "https://example.com/token",
 			resourceServer: "https://mcp.example.test/v2/mcp",
 			clientId: "test-app-id",
-		});
+		}));
 
 		expect(ok).toBe(true);
 		expect(new URLSearchParams(body).get("resource")).toBe(
@@ -209,12 +213,12 @@ describe("refreshAccessToken", () => {
 			);
 		}) as unknown as typeof fetch;
 
-		const ok = await refreshAccessToken(db, "p1", "mcp-server", {
+		const ok = await refreshAccessToken(db, "p1", "mcp-server", serverDef({
 			authorizationUrl: "https://example.com/authorize",
 			tokenUrl: "https://example.com/token",
 			resourceServer: "https://example.com",
 			clientId: "test-app-id",
-		});
+		}));
 
 		expect(ok).toBe(true);
 		expect(postedUrl).toBe("https://example.com/token");

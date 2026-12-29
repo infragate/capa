@@ -4,6 +4,7 @@ import {
 	sameOriginOrPublicHttps,
 } from "../shared/safe-remote-url";
 import { logger } from "../shared/logger";
+import { oauthTokenTarget } from "../shared/oauth-token-target";
 import type { OAuth2Config } from "../types/oauth";
 import {
 	generateCodeChallenge,
@@ -293,6 +294,7 @@ export async function handleCallback(
 			token_type: parsed.tokenType || "Bearer",
 			expires_at: expiresAt,
 			scope: parsed.scope,
+			target: oauthTokenTarget(db, project_id, server.def),
 		});
 
 		log.success(`Tokens stored for ${server_id}`);

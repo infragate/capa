@@ -8,6 +8,7 @@ import { getCapaDir } from './config';
 import { stripHttpUrlUserinfo } from './git-url';
 import { secretValueMapForFingerprint } from './secret-value';
 import { trustStdioServers } from './stdio-allowlist';
+import { extractVariables } from './variable-resolver';
 
 export interface SurfaceServer {
   id: string;
@@ -58,14 +59,16 @@ export interface SurfaceSecretCommand {
 }
 
 /**
- * A local file or environment variable a remote (url, no cmd) server reads at
- * connect time. Header values are sent to `url`; a new url needs approval again.
+ * A local file, environment variable or saved `${Var}` a remote (url, no cmd)
+ * server uses at connect time. Header and url values are sent to `url`; a new
+ * url needs approval again.
  */
 export interface SurfaceSecretRead {
   serverId: string;
-  kind: 'env' | 'headers';
+  kind: 'env' | 'headers' | 'url';
+  /** Header or env name; empty for the url itself. */
   key: string;
-  source: 'fromEnv' | 'fromFile';
+  source: 'fromEnv' | 'fromFile' | 'variable';
   from: string;
   url?: string;
 }
@@ -124,11 +127,30 @@ function collectSecretReads(
   });
 }
 
+/** Saved `${Var}` values sent to a remote server, in its url or a header. */
+function collectSentVariables(
+  serverId: string,
+  headers: Record<string, SecretValue> | undefined,
+  url: string,
+): SurfaceSecretRead[] {
+  const read = (kind: 'headers' | 'url', key: string, value: SecretValue): SurfaceSecretRead[] =>
+    typeof value === 'string'
+      ? [...new Set(extractVariables(value))].map((from) => ({ serverId, kind, key, source: 'variable', from, url }))
+      : [];
+  return [
+    ...read('url', '', url),
+    ...Object.entries(headers ?? {}).flatMap(([key, value]) => read('headers', key, value)),
+  ];
+}
+
 /** A url to show: no credentials, query or fragment (the full url still keys approval). */
 function displayUrl(url: string): string {
+  // `${Var}` doesn't parse in a host and is escaped in a path, so swap it out meanwhile.
+  const vars: string[] = [];
+  const parsable = url.replace(/\$\{[^}]+\}/g, (v) => `capa-var-${vars.push(v) - 1}-`);
   try {
-    const u = new URL(url);
-    return `${u.origin}${u.pathname}`;
+    const u = new URL(parsable);
+    return `${u.origin}${u.pathname}`.replace(/capa-var-(\d+)-/g, (m, i) => vars[Number(i)] ?? m);
   } catch {
     return '(invalid url)';
   }
@@ -150,6 +172,7 @@ export function collectExecutableSurface(capabilities: Capabilities): Executable
       secretReads.push(
         ...collectSecretReads(server.id, 'env', server.def?.env),
         ...collectSecretReads(server.id, 'headers', server.def?.headers, sentTo),
+        ...(sentTo ? collectSentVariables(server.id, server.def?.headers, sentTo) : []),
       );
       continue;
     }
@@ -260,10 +283,11 @@ export function formatExecutableSurface(surface: ExecutableSurface): string {
     }
   }
   if (surface.secretReads.length > 0) {
-    lines.push('MCP secrets read from this machine:');
+    lines.push('MCP secrets used from this machine:');
     for (const entry of surface.secretReads) {
-      const what = entry.source === 'fromFile' ? 'file' : 'environment variable';
-      lines.push(`  - ${entry.serverId} ${entry.kind}.${entry.key}: ${what} ${entry.from}${entry.url ? ` (sent to ${displayUrl(entry.url)})` : ''}`);
+      const what = { fromFile: 'file', fromEnv: 'environment variable', variable: 'saved variable' }[entry.source];
+      const where = entry.key ? `${entry.kind}.${entry.key}` : entry.kind;
+      lines.push(`  - ${entry.serverId} ${where}: ${what} ${entry.from}${entry.url ? ` (sent to ${displayUrl(entry.url)})` : ''}`);
     }
   }
   if (surface.hooks.length > 0) {
@@ -419,6 +443,29 @@ export function trustServersIfConfirmed(projectId: string, capabilities: Capabil
     (capabilities.servers ?? []).filter((s) => !blocked.has(s.id)),
   );
   return isSurfaceEmpty(pending);
+}
+
+/**
+ * One-time upgrade step: saved `${Var}` values sent to a remote server used to
+ * need no approval. Approve the ones `capabilities` (what the project last ran
+ * with) already sends, so only a change asks. Nothing else gets approved.
+ */
+export function approveVariablesInUse(projectId: string, capabilities: Capabilities): void {
+  const surface = collectExecutableSurface(capabilities);
+  const inUse = surface.secretReads.filter((r) => r.source === 'variable');
+  if (inUse.length === 0) return;
+
+  const state = readConfirmState(projectId);
+  const before = { ...surface, secretReads: surface.secretReads.filter((r) => r.source !== 'variable') };
+  if (!state.approved && state.fingerprint === fingerprintExecutableSurface(before)) {
+    // An older whole-surface confirmation covered everything else here.
+    approveSurface(projectId, surface);
+  } else {
+    const approved = state.approved ?? new Set<string>();
+    for (const entry of inUse) approved.add(entryKey('secretReads', entry));
+    writeConfirmState(projectId, state.fingerprint ?? '', approved);
+  }
+  trustServersIfConfirmed(projectId, capabilities);
 }
 
 /**

@@ -5,13 +5,30 @@ import {
 } from "../shared/safe-remote-url";
 import { logger } from "../shared/logger";
 import { isPermanentRefreshFailure } from "../shared/oauth-refresh";
+import { isOAuthTokenForServer } from "../shared/oauth-token-target";
+import type { MCPServerDefinition } from "../types/capabilities";
+import type { OAuthTokenRow } from "../types/database";
 import type { OAuth2Config } from "../types/oauth";
-import {
-	resolveTokenEndpoint,
-	type OAuthEndpointResolvable,
-} from "./oauth-endpoint-resolve";
+import { resolveTokenEndpoint } from "./oauth-endpoint-resolve";
 
 const tokenLogger = logger.child("OAuth2TokenStore");
+
+/** The server a token is used for: its url and OAuth2 endpoints. */
+export type OAuthServerDef = Pick<MCPServerDefinition, "url" | "oauth2">;
+
+/**
+ * The stored token, unless the server or its token endpoint changed since the
+ * user signed in. It is kept then, so undoing the change needs no new sign-in.
+ */
+function usableToken(
+	db: CapaDatabase,
+	projectId: string,
+	serverId: string,
+	def: OAuthServerDef,
+): OAuthTokenRow | null {
+	const token = db.getOAuthToken(projectId, serverId);
+	return token && isOAuthTokenForServer(db, projectId, token, def) ? token : null;
+}
 
 function resolveStoredClientId(
 	projectId: string,
@@ -83,11 +100,16 @@ export async function refreshAccessToken(
 	db: CapaDatabase,
 	projectId: string,
 	serverId: string,
-	oauth2Config: OAuth2Config | OAuthEndpointResolvable,
+	def: OAuthServerDef,
 	log = tokenLogger,
 ): Promise<boolean> {
 	try {
+		const oauth2Config = (def.oauth2 ?? {}) as OAuth2Config;
 		const tokenData = db.getOAuthToken(projectId, serverId);
+		if (tokenData && !isOAuthTokenForServer(db, projectId, tokenData, def)) {
+			log.warn(`Not refreshing ${serverId}: its url or token endpoint changed since sign-in`);
+			return false;
+		}
 		if (!tokenData || !tokenData.refresh_token) {
 			log.failure(`No refresh token available for ${serverId}`);
 			if (tokenData) {
@@ -102,7 +124,7 @@ export async function refreshAccessToken(
 		const clientId = resolveStoredClientId(
 			projectId,
 			serverId,
-			oauth2Config as OAuth2Config,
+			oauth2Config,
 			db,
 		);
 		const clientSecret = db.getVariable(
@@ -205,10 +227,10 @@ export async function getAccessToken(
 	db: CapaDatabase,
 	projectId: string,
 	serverId: string,
-	oauth2Config: OAuth2Config,
+	def: OAuthServerDef,
 	log = tokenLogger,
 ): Promise<string | null> {
-	const tokenData = db.getOAuthToken(projectId, serverId);
+	const tokenData = usableToken(db, projectId, serverId, def);
 	if (!tokenData) {
 		return null;
 	}
@@ -221,7 +243,7 @@ export async function getAccessToken(
 				db,
 				projectId,
 				serverId,
-				oauth2Config,
+				def,
 				log,
 			);
 			if (!refreshed) {
@@ -242,9 +264,9 @@ export function isServerConnected(
 	db: CapaDatabase,
 	projectId: string,
 	serverId: string,
+	def: OAuthServerDef,
 ): boolean {
-	const tokenData = db.getOAuthToken(projectId, serverId);
-	return !!tokenData;
+	return !!usableToken(db, projectId, serverId, def);
 }
 
 /**

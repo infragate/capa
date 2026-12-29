@@ -14,8 +14,17 @@ export class MCPSessionExpiredError extends Error {
  * "Authentication failed" instead of the misleading "Could not connect."
  */
 export class MCPOAuthDisconnectedError extends Error {
-	constructor(public readonly serverId: string) {
-		super(`Authentication failed for "${serverId}". Please reconnect OAuth2.`);
+	constructor(
+		public readonly serverId: string,
+		serverChanged = false,
+	) {
+		super(
+			`Authentication failed for "${serverId}". ${
+				serverChanged
+					? "Its URL or token endpoint changed since you signed in. Check the change in the capabilities file, then reconnect OAuth2."
+					: "Please reconnect OAuth2."
+			}`,
+		);
 		this.name = "MCPOAuthDisconnectedError";
 	}
 }
